@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     media.showPreview(playing)
                     let notch = NotchController()
                     notch.modules = [media]
-                    DebugSnapshot.write(notch.previewView(expanded: expanded), to: directory, name: name, width: 588)
+                    DebugSnapshot.write(notch.previewView(expanded: expanded), to: directory, name: name, width: 680)
                 }
                 let airpods = BluetoothDeviceInfo(id: "preview", name: "AirPods Pro", symbol: "airpodspro",
                                                   battery: BatteryLevels(left: 85, right: 80, caseLevel: 60))
@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for (name, setup) in events {
                     let notch = NotchController()
                     setup(notch)
-                    DebugSnapshot.write(notch.previewView(expanded: false), to: directory, name: name, width: 588)
+                    DebugSnapshot.write(notch.previewView(expanded: false), to: directory, name: name, width: 680)
                 }
                 // 6단계: 파일 트레이·스크린샷·클립보드 펼친 화면(예시 파일은 시스템 앱)
                 let sampleFiles = ["/System/Applications/Notes.app", "/System/Applications/Preview.app", "/System/Applications/Safari.app"]
@@ -118,13 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 for (name, setup) in fileSnapshots {
                     let notch = NotchController()
                     setup(notch)
-                    DebugSnapshot.write(notch.previewView(expanded: true), to: directory, name: name, width: 588)
+                    DebugSnapshot.write(notch.previewView(expanded: true), to: directory, name: name, width: 680)
                 }
                 let btExpanded = NotchController()
                 let bt = BluetoothModule()
                 bt.showPreview(airpods, isConnected: true)
                 btExpanded.modules = [bt]
-                DebugSnapshot.write(btExpanded.previewView(expanded: true), to: directory, name: "notch-bluetooth-expanded", width: 588)
+                DebugSnapshot.write(btExpanded.previewView(expanded: true), to: directory, name: "notch-bluetooth-expanded", width: 680)
                 DebugSnapshot.write(HStack(spacing: 16) {
                     ForEach(SystemLabelStyle.allCases, id: \.self) { style in
                         SystemMenuLabelPreview(store: self.metrics, style: style)
@@ -146,6 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settings.drawerEnabled { drawer.start() }
         Task { await installStatusItems() }
         notch.controller.onOpenSettings = { [unowned self] in openSettings() }
+        notch.controller.hasMenuBarItem = { [unowned self] rect in await drawer.hasMenuBarItem(in: rect) }
         notch.apply()
         if OnboardingWindow.needsShowing { onboarding.show() }
         Log.app.info("로그인할 때 자동 실행: \(self.loginItem.isEnabled ? "켜짐" : "꺼짐", privacy: .public)")

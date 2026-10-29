@@ -190,7 +190,9 @@ public enum GeminiQuotaParser {
         var windows: [UsageWindow] = []
         for group in groups {
             let name = group["displayName"] as? String ?? "모델"
-            let short = name.localizedCaseInsensitiveContains("gemini") ? "Gemini"
+            // "Gemini 4 Argon"은 이름에 Gemini가 들어 있지만 따로 세는 한도라 먼저 가른다
+            let short = name.localizedCaseInsensitiveContains("argon") ? "Argon"
+                : name.localizedCaseInsensitiveContains("gemini") ? "Gemini"
                 : name.localizedCaseInsensitiveContains("claude") ? "Claude·GPT" : name
             for bucket in group["buckets"] as? [[String: Any]] ?? [] {
                 let remaining = JSON.double(bucket["remainingFraction"])

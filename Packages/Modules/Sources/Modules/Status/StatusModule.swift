@@ -46,9 +46,9 @@ public final class StatusModule: NotchModule {
     public var showsTab: Bool { false }
     public var compactWingWidth: CGFloat {
         switch flash.value {
-        case .volume: 64
-        case .lowPower, .capsLock: 76
-        default: 56
+        case .volume: 96
+        case .lowPower, .capsLock: 116
+        default: 100
         }
     }
 

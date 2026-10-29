@@ -28,7 +28,7 @@ public final class ScreenshotModule: NotchModule {
     public init() {}
 
     public var compactPriority: Int? { flash.value != nil ? NotchPriority.alert : nil }
-    public var compactWingWidth: CGFloat { 84 }
+    public var compactWingWidth: CGFloat { 118 }
 
     /// macOS 스크린샷 저장 위치(시스템 설정 → 스크린샷 옵션). 없으면 데스크톱
     public static var saveFolder: URL {

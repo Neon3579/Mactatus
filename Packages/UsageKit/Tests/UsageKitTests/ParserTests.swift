@@ -76,7 +76,7 @@ struct GeminiParserTests {
     @Test func antigravitySummary() throws {
         let snapshot = try GeminiQuotaParser.snapshot(fromAntigravitySummary: try fixture("antigravity_summary.json"), plan: "Pro", now: now)
         #expect(snapshot.source == "Antigravity")
-        #expect(snapshot.windows.map(\.title) == ["Gemini · 주간", "Gemini · 5시간", "Claude·GPT · 주간", "Claude·GPT · 5시간"])
+        #expect(snapshot.windows.map(\.title) == ["Gemini · 주간", "Gemini · 5시간", "Claude·GPT · 주간", "Claude·GPT · 5시간", "Argon · 주간"])
         #expect(snapshot.windows[1].usedPercent == 25)
         #expect(snapshot.mostConstrained?.id == "gemini-5h")
     }

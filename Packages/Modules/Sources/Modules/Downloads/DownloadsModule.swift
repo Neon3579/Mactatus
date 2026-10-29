@@ -65,7 +65,7 @@ public final class DownloadsModule: NotchModule {
         if flash.value != nil { return NotchPriority.alert }
         return active.isEmpty ? nil : NotchPriority.download
     }
-    public var compactWingWidth: CGFloat { flash.value != nil ? 116 : 44 }
+    public var compactWingWidth: CGFloat { flash.value != nil ? 210 : 84 }
 
     // MARK: - 켜기·끄기
 
@@ -220,6 +220,8 @@ struct DownloadsCompactLeading: View {
                     Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold))
                 }
                 .frame(width: 18, height: 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 10)
             }
         }
         .foregroundStyle(.white)
@@ -298,7 +300,7 @@ struct DownloadsExpandedView: View {
         }
     }
 
-    static func status(_ item: DownloadItem) -> String {
+    nonisolated static func status(_ item: DownloadItem) -> String {
         var parts: [String] = []
         if let fraction = item.fraction { parts.append("\(Int((fraction * 100).rounded()))%") }
         if let seconds = item.secondsRemaining, seconds.isFinite, seconds > 0 {

@@ -26,7 +26,7 @@ public final class FileTrayModule: NotchModule {
     public init() {}
 
     public var compactPriority: Int? { flash.value != nil ? NotchPriority.alert : nil }
-    public var compactWingWidth: CGFloat { 72 }
+    public var compactWingWidth: CGFloat { 120 }
     public var acceptsFileDrops: Bool { true }
 
     // MARK: - 켜기·끄기
@@ -71,9 +71,9 @@ public final class FileTrayModule: NotchModule {
         let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !fileProviders.isEmpty else { return false }
         for provider in fileProviders {
-            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+            _ = provider.loadObject(ofClass: NSURL.self) { [weak self] object, _ in
                 guard let url = (object as? NSURL) as URL? else { return }
-                Task { @MainActor [weak self] in self?.add([url]) }
+                Task { @MainActor in self?.add([url]) }
             }
         }
         return true

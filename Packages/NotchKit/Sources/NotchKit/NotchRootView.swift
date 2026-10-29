@@ -25,6 +25,7 @@ struct NotchRootView: View {
                     .clipShape(shape)
             }
             .frame(width: size.width, height: size.height)
+            .offset(x: controller.shapeOffsetX)
             .contentShape(Rectangle())
             Spacer(minLength: 0)
         }
@@ -42,12 +43,14 @@ struct NotchRootView: View {
             Color.clear
         case .compact:
             if let module = controller.compactModule {
+                // 왼쪽 날개에 [앞 내용][뒤 내용]을 나란히, 오른쪽(메뉴바 아이콘 쪽)은 노치 끝에서 멈춘다
                 HStack(spacing: 0) {
-                    module.compactLeading()
-                        .frame(width: module.compactWingWidth, height: notch.height)
+                    HStack(spacing: 4) {
+                        module.compactLeading()
+                        module.compactTrailing()
+                    }
+                    .frame(width: module.compactWingWidth, height: notch.height)
                     Color.clear.frame(width: notch.width)
-                    module.compactTrailing()
-                        .frame(width: module.compactWingWidth, height: notch.height)
                 }
             }
         case .expanded:

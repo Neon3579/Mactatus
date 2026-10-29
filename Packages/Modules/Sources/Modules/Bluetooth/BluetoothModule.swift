@@ -30,7 +30,7 @@ public final class BluetoothModule: NotchModule {
     public init() {}
 
     public var compactPriority: Int? { flash.value != nil ? NotchPriority.alert : nil }
-    public var compactWingWidth: CGFloat { 116 }
+    public var compactWingWidth: CGFloat { 196 }
 
     // MARK: - 켜기·끄기
 

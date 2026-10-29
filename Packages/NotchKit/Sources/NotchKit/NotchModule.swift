@@ -14,7 +14,8 @@ public protocol NotchModule: AnyObject {
     func compactTrailing() -> AnyView
     /// 펼친 상태의 내용
     func expanded() -> AnyView
-    /// 미니 상태에서 노치 양옆 날개 하나의 폭(기본 36). 이름까지 보여주는 일시 알림은 넓게 쓴다
+    /// 미니 상태에서 노치 왼쪽 날개의 폭(기본 72). 앞·뒤 내용이 이 안에 나란히 들어간다.
+    /// 오른쪽에는 메뉴바 상태 아이콘이 붙어 있어서 날개를 두지 않는다
     var compactWingWidth: CGFloat { get }
     /// 펼친 화면에 탭으로 보일지(상태 팝업처럼 미니로만 쓰는 모듈은 false)
     var showsTab: Bool { get }
@@ -23,7 +24,7 @@ public protocol NotchModule: AnyObject {
 }
 
 public extension NotchModule {
-    var compactWingWidth: CGFloat { 36 }
+    var compactWingWidth: CGFloat { 72 }
     var showsTab: Bool { true }
     var acceptsFileDrops: Bool { false }
 }

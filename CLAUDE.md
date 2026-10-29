@@ -16,7 +16,7 @@
 ## 환경
 
 - 대상: **macOS 26 이상만**(deployment target 26.0). 이전 버전용 분기·대체 디자인을 만들지 않는다
-- 개발 맥: MacBook Air M2(노치 있음), macOS 27, Xcode 26.6, Swift 6.3
+- 개발 맥: MacBook Air M2(노치 있음), macOS 27, Xcode 27.0, Swift 6.4(Xcode를 올리면 `sudo xcodebuild -license accept`와 `-runFirstLaunch`가 필요)
 - 개인용 앱: App Store·공증·자동 업데이트 없음
 
 ## 빌드·테스트
