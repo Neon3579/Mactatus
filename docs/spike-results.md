@@ -79,6 +79,17 @@
 - `GetUserStatus`에는 모델별 잔여 비율과 요금제(Pro)도 있음
 - 앱이 꺼져 있을 때 쓸 클라우드 경로는 미검증
 
+**Antigravity 2.34 이후 바뀐 점 — 우회 필요(2026-12-17, 외부 보고 근거 · 이 맥에서는 아직 확인 전)**
+- 증상: Antigravity가 켜져 있어도 카드에 "Antigravity 앱을 켜면 Gemini 한도를 볼 수 있어요"만 뜸
+- 원인: 앱(허브 모드)이 띄우는 language_server 실행 인자에 `--csrf_token`이 없다. 토큰은 환경 변수 `ANTIGRAVITY_SERVER_CSRF_TOKEN`으로 넘긴다(macOS 2.34.0·2.38.0 보고: CodexBar 이슈 #5164·PR #5288). 포트도 `--https_server_port 0`이라 실행 때 정해진다
+  - 실행 인자에서만 토큰을 찾던 코드는 서버를 못 찾은 것으로 판단했다
+- 수정: 같은 사용자 프로세스의 실행 인자·환경 변수를 `sysctl(KERN_PROCARGS2)`로 읽는다(토큰 하나만 골라 메모리에서만 사용). 실행 인자 `--csrf_token`도 계속 지원. 포트는 그대로 lsof(`[::1]`에서 기다리는 경우 포함), HTTPS를 먼저 묻는다
+- Windows 2.38은 `~/.gemini/antigravity/daemon/hub_<포트>.json`(`pid`·`httpsPort`·`httpPort`·`csrfToken`)에도 적는다는 보고(Win-CodexBar #1134)가 있어, 환경 변수에서 못 찾으면 예비로 본다(읽기만)
+- 토큰 없이 물으면 401 `missing CSRF token`
+- 실패하면 카드에 어디서 막혔는지 표시: 앱 꺼짐 / 접속 정보 못 찾음 / 포트 못 찾음 / 거부(401·403) / 경로 없음(404)
+- 다 쓴 한도 창은 `remainingFraction`이 빠진 채 올 수 있다(proto3 JSON은 0을 생략, 추정) → 리셋 시각이 있으면 0으로 본다
+- 공식 대안: Antigravity CLI(`agy`) 1.5.22부터 `agy usage --json`이 같은 그룹·창(5시간·주간)을 JSON으로 준다. agy에 따로 로그인해야 하며, CodexBar는 이 경로만 남겼다
+
 ## 4. 음악 제어 — 가능
 
 - MediaRemote를 직접 부르면 빈 결과(재생 중인데도 `IsPlaying=false`) → macOS 15.4 이후 제한이 27에서도 유지됨

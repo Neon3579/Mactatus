@@ -12,7 +12,7 @@ enum HTTP {
         return URLSession(configuration: config)
     }()
 
-    /// 127.0.0.1의 자체 서명 인증서(Antigravity 로컬 서버)를 받아 주는 세션.
+    /// 루프백(127.0.0.1, ::1)의 자체 서명 인증서(Antigravity 로컬 서버)를 받아 주는 세션.
     static let localSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 4
@@ -79,7 +79,7 @@ final class LocalhostTrust: NSObject, URLSessionDelegate, Sendable {
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
         -> (URLSession.AuthChallengeDisposition, URLCredential?)
     {
-        guard challenge.protectionSpace.host == "127.0.0.1",
+        guard ["127.0.0.1", "::1", "[::1]"].contains(challenge.protectionSpace.host),
               let trust = challenge.protectionSpace.serverTrust else {
             return (.performDefaultHandling, nil)
         }

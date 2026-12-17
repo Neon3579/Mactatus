@@ -81,6 +81,20 @@ struct GeminiParserTests {
         #expect(snapshot.mostConstrained?.id == "gemini-5h")
     }
 
+    @Test func antigravityExhaustedBucketHasNoFraction() throws {
+        // proto3 JSON은 0인 값을 빼고 보낸다: 다 쓴 5시간 한도에는 remainingFraction이 없다
+        let data = Data(#"""
+        {"response": {"groups": [{"displayName": "Gemini Models", "buckets": [
+          {"bucketId": "gemini-5h", "window": "5h", "resetTime": "2026-10-15T05:36:49Z"},
+          {"bucketId": "gemini-weekly", "window": "weekly", "remainingFraction": 0.5, "resetTime": "2026-10-22T00:36:49Z"},
+          {"bucketId": "gemini-off", "window": "weekly", "disabled": true, "resetTime": "2026-10-22T00:36:49Z"}]}]}}
+        """#.utf8)
+        let snapshot = try GeminiQuotaParser.snapshot(fromAntigravitySummary: data, plan: nil, now: now)
+        #expect(snapshot.windows.map(\.id) == ["gemini-5h", "gemini-weekly"])
+        #expect(snapshot.windows.map(\.usedPercent) == [100, 50])
+        #expect(snapshot.mostConstrained?.id == "gemini-5h")
+    }
+
     @Test func unsupportedClientDetected() throws {
         let root = try #require(try JSONSerialization.jsonObject(with: try fixture("gemini_load_unsupported.json")) as? [String: Any])
         #expect(GeminiQuotaParser.isUnsupported(loadCodeAssist: root))

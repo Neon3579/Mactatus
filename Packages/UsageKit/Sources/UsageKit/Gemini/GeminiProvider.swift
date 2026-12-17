@@ -1,10 +1,11 @@
-// 비공식: Gemini Code Assist(cloudcode-pa) 할당량 API와 Antigravity 로컬 language_server. macOS 27.0.1에서 확인.
+// 비공식: Gemini Code Assist(cloudcode-pa) 할당량 API와 Antigravity 응답 파서. macOS 27.0.1에서 확인.
+// Antigravity 로컬 서버를 찾고 묻는 부분은 AntigravityQuota.swift.
 import CoreKit
 import Foundation
 
 /// Gemini 사용량.
 /// 1) Gemini CLI 할당량(`retrieveUserQuota`)을 먼저 시도
-/// 2) 지원 종료(UNSUPPORTED_CLIENT, 403 SUBSCRIPTION_REQUIRED)거나 Gemini CLI가 없으면 Antigravity로 전환
+/// 2) 지원 종료(UNSUPPORTED_CLIENT, 403 SUBSCRIPTION_REQUIRED)거나 Gemini CLI가 없으면 Antigravity로 전환(`AntigravityQuota`)
 public actor GeminiProvider: UsageProvider {
     public nonisolated let id = ProviderID.gemini
     /// Gemini CLI가 지원 종료로 확인되면 12시간 동안 다시 묻지 않는다.
@@ -102,56 +103,6 @@ enum GeminiCLIQuota {
     }
 }
 
-// MARK: - Antigravity
-
-enum AntigravityQuota {
-    struct Server { let pid: String; let csrf: String; let ports: [String] }
-
-    static func fetch() async throws -> UsageSnapshot {
-        guard let server = await findServer() else {
-            throw UsageIssue.needsAction("Antigravity 앱을 켜면 Gemini 한도를 볼 수 있어요.")
-        }
-        let body: [String: Any] = ["metadata": ["ideName": "antigravity", "extensionName": "antigravity", "locale": "en", "ideVersion": "unknown"]]
-        for port in server.ports {
-            for scheme in ["http", "https"] {
-                let url = URL(string: "\(scheme)://127.0.0.1:\(port)/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary")!
-                guard let response = try? await HTTP.send(url, method: "POST", headers: headers(server.csrf), json: body, session: HTTP.localSession),
-                      response.status == 200 else { continue }
-                let plan = await planName(scheme: scheme, port: port, csrf: server.csrf, body: body)
-                return try GeminiQuotaParser.snapshot(fromAntigravitySummary: response.data, plan: plan)
-            }
-        }
-        throw UsageIssue.failed("Antigravity에서 한도 정보를 받지 못했어요.")
-    }
-
-    private static func headers(_ csrf: String) -> [String: String] {
-        ["X-Codeium-Csrf-Token": csrf, "Connect-Protocol-Version": "1"]
-    }
-
-    private static func planName(scheme: String, port: String, csrf: String, body: [String: Any]) async -> String? {
-        let url = URL(string: "\(scheme)://127.0.0.1:\(port)/exa.language_server_pb.LanguageServerService/GetUserStatus")!
-        guard let response = try? await HTTP.send(url, method: "POST", headers: headers(csrf), json: body, session: HTTP.localSession),
-              let root = JSON.object(response.data) else { return nil }
-        return (((root["userStatus"] as? [String: Any])?["planStatus"] as? [String: Any])?["planInfo"] as? [String: Any])?["planName"] as? String
-    }
-
-    /// Antigravity 앱(IDE 아님)의 language_server 프로세스에서 CSRF 토큰과 대기 포트를 찾는다.
-    private static func findServer() async -> Server? {
-        guard let ps = try? await Command.run("/bin/ps", ["-ax", "-o", "pid=,command="], timeout: 5) else { return nil }
-        for line in ps.stdoutText.split(separator: "\n") {
-            let text = String(line)
-            guard text.contains("language_server"),
-                  text.firstMatch(of: /--app_data_dir\s+antigravity(\s|$)/) != nil,
-                  let csrf = text.firstMatch(of: /--csrf_token\s+(\S+)/)?.1 else { continue }
-            let pid = String(text.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber })
-            guard let lsof = try? await Command.run("/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p", pid], timeout: 5) else { continue }
-            let ports = lsof.stdoutText.matches(of: /:(\d+) \(LISTEN\)/).map { String($0.1) }
-            if !ports.isEmpty { return Server(pid: pid, csrf: String(csrf), ports: Array(Set(ports)).sorted()) }
-        }
-        return nil
-    }
-}
-
 // MARK: - 파서
 
 public enum GeminiQuotaParser {
@@ -195,8 +146,12 @@ public enum GeminiQuotaParser {
                 : name.localizedCaseInsensitiveContains("gemini") ? "Gemini"
                 : name.localizedCaseInsensitiveContains("claude") ? "Claude·GPT" : name
             for bucket in group["buckets"] as? [[String: Any]] ?? [] {
-                let remaining = JSON.double(bucket["remainingFraction"])
+                if bucket["disabled"] as? Bool == true { continue }
+                let reset = UsageFormat.parseDate(bucket["resetTime"] as? String)
+                var remaining = JSON.double(bucket["remainingFraction"])
                     ?? JSON.double((bucket["remaining"] as? [String: Any])?["remainingFraction"])
+                // proto3 JSON은 0인 값을 빼고 보낸다: 리셋 시각은 있는데 남은 비율이 없으면 다 쓴 것(0)
+                if remaining == nil, reset != nil { remaining = 0 }
                 guard let remaining else { continue }
                 let window = switch bucket["window"] as? String {
                 case "5h": "5시간"
@@ -205,8 +160,7 @@ public enum GeminiQuotaParser {
                 case nil: bucket["displayName"] as? String ?? "한도"
                 }
                 windows.append(UsageWindow(id: bucket["bucketId"] as? String ?? "\(short).\(window)", title: "\(short) · \(window)",
-                                           usedPercent: (1 - remaining) * 100,
-                                           resetsAt: UsageFormat.parseDate(bucket["resetTime"] as? String)))
+                                           usedPercent: (1 - remaining) * 100, resetsAt: reset))
             }
         }
         guard !windows.isEmpty else { throw UsageIssue.failed("Antigravity 응답에 한도 정보가 없어요.") }
