@@ -25,6 +25,9 @@ internal static class Theme
     public const string FlyoutStroke = "SurfaceStrokeColorFlyoutBrush";
     public const string WindowBase = "SolidBackgroundFillColorBaseBrush";
     public const string Track = "ControlAltFillColorQuarternaryBrush";
+
+    /// <summary>고대비에서만 막대 바탕에 두르는 선(고대비의 바탕색은 창 바탕과 같아서 길이가 안 보인다).</summary>
+    public const string TrackStroke = "ControlStrongStrokeColorDefaultBrush";
     public const string Accent = "AccentFillColorDefaultBrush";
 
     /// <summary>창 바탕이 비칠 때(아크릴) 쓰는 색. 스냅숏처럼 창 없이 그릴 때 바탕으로 쓴다.</summary>
@@ -156,6 +159,13 @@ internal static class Theme
     /// <summary>색 리소스(브러시가 아닌 Color). 없으면 null.</summary>
     public static Color? ColorResource(string key) =>
         Application.Current?.TryFindResource(key) is Color color ? color : null;
+
+    /// <summary>
+    /// 막대 바탕의 테두리. 고대비에서만 그린다(고대비 테마의 막대 바탕색이 창 바탕과 같다).
+    /// 고대비를 켜고 끄면 테마 리소스가 바뀌면서 막대를 다시 그리므로 그때마다 새로 정해진다.
+    /// </summary>
+    public static Pen? TrackOutline(Brush? stroke) =>
+        SystemParameters.HighContrast && stroke is not null ? new Pen(stroke, 1) : null;
 }
 
 /// <summary>아이콘 글꼴 글자. 화면 읽기 프로그램이 뜻 없는 글자를 읽지 않게 자동화 트리에서 뺀다.</summary>

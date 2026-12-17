@@ -9,6 +9,8 @@ macOS판 Mactatus의 ① AI 사용량과 ② 시스템 리소스를 Windows 알�
 
 macOS판에서 빠진 것: 노치 허브(Windows에는 노치가 없음), 메뉴바 서랍(Windows는 "숨겨진 아이콘"이 원래 있음), 음악·클립보드·블루투스(Windows 기본 기능: 미디어 컨트롤, Win+V, 빠른 설정).
 
+처음 켜면 두 아이콘이 작업 표시줄의 숨은 아이콘(^) 안에 들어가 있다(Windows 11이 새 아이콘을 그렇게 둔다. 앱이 바꿀 수 없다). 늘 보이게 하려면 설정 → 개인 설정 → 작업 표시줄 → 기타 시스템 트레이 아이콘에서 Mactatus를 켜거나, ^ 안의 아이콘을 작업 표시줄로 끌어 놓는다. Mactatus를 한 번 더 실행하면 아이콘을 누르지 않아도 사용량 창이 열린다.
+
 ## 필요한 것
 
 - **Windows 11**(대상). Windows 10에서도 켜지지만 모양(둥근 모서리·아크릴)은 맞추지 않았다
@@ -29,7 +31,13 @@ build.cmd
 run.cmd
 ```
 
-빌드한 뒤 켜져 있는 Mactatus를 정중하게 끄고(WM_CLOSE, 2초 뒤에도 남아 있으면 강제로) 새로 띄운다.
+켜져 있는 Mactatus를 `--quit`으로 끄고(10초 뒤에도 남아 있으면 강제로) 빌드한 뒤 새로 띄운다.
+
+```bat
+build\Mactatus\Mactatus.exe --quit
+```
+
+켜져 있는 Mactatus에 끄라고 보내고(숨은 메시지 창에 WM_CLOSE) 꺼질 때까지 10초 기다린다. 꺼졌거나 켜져 있지 않았으면 종료 코드 0, 아직 켜져 있으면 1. 알림 영역 아이콘이 깨끗하게 사라진다(강제로 끄면 마우스를 올릴 때까지 남는다). `/f` 없는 `taskkill`로는 실제 Windows에서 꺼지지 않았다.
 
 ```bat
 test.cmd
@@ -84,6 +92,7 @@ $p = Get-Process Mactatus; $a = $p.TotalProcessorTime; Start-Sleep 60; $p.Refres
 windows/
 ├─ Mactatus.Windows.slnx       솔루션(Visual Studio 2026·dotnet CLI)
 ├─ build.cmd · run.cmd · test.cmd
+├─ ci/check.ps1                빌드한 앱을 Windows 화면에서 실행해 보고 기록(GitHub Actions가 부름)
 ├─ src/Mactatus.Core/          Windows API 없는 부분(리눅스에서도 빌드·테스트)
 │  ├─ Usage/                   Claude · Codex · Gemini(→ Antigravity) 조회·파서·알림 계획 (macOS UsageKit을 옮김)
 │  ├─ Metrics/                 CPU·GPU 계산, 프로세스 표 해석, 표시 형식
@@ -104,6 +113,16 @@ windows/
 - `.cmd` 파일은 ASCII만 쓴다(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽는다). 줄 끝은 CRLF(`.gitattributes`)
 - `.csproj`·`.props`의 XML 주석에 `--`를 쓰지 않는다(MSBuild가 실패한다)
 - 비공식 경로(사용량 API, `NtQuerySystemInformation`의 문서에 없는 자리)는 파일 맨 위에 "비공식"과 확인한 버전을 적는다
+
+## GitHub Actions에서 실제 Windows로 확인
+
+`windows/`가 바뀐 커밋을 올리면 `.github/workflows/windows.yml`이 GitHub의 Windows 가상 머신(`windows-latest`)에서 돈다(공개 저장소라 무료). 순서:
+
+1. `build.cmd`, `test.cmd`
+2. `ci/check.ps1`: 스냅숏 → 알림 영역 모드(두 번째 실행으로 사용량 창 열기, 화면 가운데 클릭으로 닫히는지, 아이콘 클릭, Esc, 오른쪽 클릭 메뉴; 단계마다 화면 캡처와 앱의 보이는 창 목록) → 60초씩 CPU·메모리(창 닫힘, 시스템 창 열림, `--metrics-detail`) → 강제 없이 끄기(`taskkill`, 안 꺼지면 남은 창을 기록하고 `--quit`) → 고대비를 켜고 스냅숏 → 이벤트 로그에 남은 앱 오류
+3. 결과 폴더를 작업 결과물 `mactatus-windows`(실행 화면의 Artifacts)로 올리고, 같은 내용의 zip을 git blob(브랜치에 붙지 않는 파일)으로도 올린다. blob 번호와 `report.txt`·테스트 결과 요약은 실행의 알림(notice)에 나온다. 작업 결과물을 내려받을 수 없는 클라우드 세션은 `gh api repos/<소유자>/<저장소>/check-runs/<번호>/annotations`로 요약을, `gh api repos/<소유자>/<저장소>/git/blobs/<blob 번호>`로 zip(base64)을 읽는다
+
+아이콘은 사람처럼 진짜 마우스로 누른다. Windows 11은 새 아이콘을 숨은 아이콘(작업 표시줄의 ^) 안에 두므로, 그때는 ^를 눌러 연 뒤 그 안의 아이콘을 누른다. 그래도 안 되면 셸이 보내는 것과 같은 메시지(`WM_APP + 2`)를 보낸다. 가상 머신은 Windows 11이 아니라 Windows Server라서 글꼴·아크릴·GPU 값 등이 PC와 다를 수 있다. `report.txt` 맨 위의 환경 줄(OS·화면 크기·글꼴·그래픽 장치)을 보고 가려 본다. Windows PC에서도 `build.cmd` 뒤에 `pwsh windows\ci\check.ps1`로 같은 확인을 할 수 있다(앱이 꺼져 있을 때, 고대비를 잠깐 켰다 끈다).
 
 ## 리눅스(클라우드 세션)에서 확인하는 방법
 

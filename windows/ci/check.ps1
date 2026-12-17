@@ -7,7 +7,8 @@
 #    clicks on the icons (real mouse clicks when the icon is on the taskbar, otherwise the message the
 #    shell would send), Esc, the right-click menu. After each step: screenshot and the app's visible windows
 # 3. CPU and memory for 60 s: idle (windows closed), system window open, --metrics-detail
-# 4. Polite shutdown with taskkill (WM_CLOSE), as run.cmd does
+# 4. Shutdown without force: taskkill (tray mode; if the app is still running, its windows are recorded)
+#    and Mactatus.exe --quit, as run.cmd does
 # 5. --snapshot again with high contrast on (turned off again afterwards)
 # 6. Crash reports the app left in the Windows event log
 # Results go to -Out; report.txt is the summary. Exit code 1 if a step failed.
@@ -56,8 +57,9 @@ public static class MactatusCheck
     [StructLayout(LayoutKind.Sequential)]
     public struct HIGHCONTRAST { public int cbSize; public int dwFlags; public IntPtr lpszDefaultScheme; }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string className, string title);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc callback, IntPtr data);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
@@ -69,9 +71,16 @@ public static class MactatusCheck
     [DllImport("user32.dll")] static extern void mouse_event(int flags, int dx, int dy, int data, IntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, int flags, IntPtr extra);
     [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER identifier, out RECT rect);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(int action, int size, ref HIGHCONTRAST value, int flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SystemParametersInfo(int action, int size, ref HIGHCONTRAST value, int flags);
 
-    public static List<string> VisibleWindows(int pid)
+    // PowerShell turns $null into "" for string arguments, so the class name stays null here
+    public static IntPtr FindByTitle(string title) { return FindWindow(null, title); }
+
+    public static List<string> VisibleWindows(int pid) { return Windows(pid, true); }
+
+    public static List<string> AllWindows(int pid) { return Windows(pid, false); }
+
+    static List<string> Windows(int pid, bool visibleOnly)
     {
         var result = new List<string>();
         var foreground = GetForegroundWindow();
@@ -79,7 +88,7 @@ public static class MactatusCheck
         {
             int owner;
             GetWindowThreadProcessId(hwnd, out owner);
-            if (owner == pid && IsWindowVisible(hwnd))
+            if (owner == pid && (!visibleOnly || IsWindowVisible(hwnd)))
             {
                 var title = new StringBuilder(256);
                 GetWindowText(hwnd, title, title.Capacity);
@@ -87,8 +96,8 @@ public static class MactatusCheck
                 GetClassName(hwnd, type, type.Capacity);
                 RECT r;
                 GetWindowRect(hwnd, out r);
-                result.Add(string.Format("'{0}' ({1}) at {2},{3} size {4}x{5}{6}", title, type, r.Left, r.Top,
-                    r.Right - r.Left, r.Bottom - r.Top, hwnd == foreground ? ", foreground" : ""));
+                result.Add(string.Format("'{0}' ({1}) at {2},{3} size {4}x{5}{6}{7}", title, type, r.Left, r.Top,
+                    r.Right - r.Left, r.Bottom - r.Top, IsWindowVisible(hwnd) ? "" : ", hidden", hwnd == foreground ? ", foreground" : ""));
             }
             return true;
         }, IntPtr.Zero);
@@ -129,6 +138,7 @@ public static class MactatusCheck
         keybd_event(key, 0, 2, IntPtr.Zero);
     }
 
+    // SystemParametersInfoW, so the scheme name is UTF-16
     public static string SetHighContrast(bool on)
     {
         var value = new HIGHCONTRAST { cbSize = Marshal.SizeOf(typeof(HIGHCONTRAST)) };
@@ -202,30 +212,60 @@ function After([System.Diagnostics.Process]$Process, [string]$Label, [string]$Sc
     if ($Screenshot) { Save-Screen $Screenshot }
 }
 
+function Get-Center($Rect) {
+    return New-Object System.Drawing.Point ([int](($Rect.Left + $Rect.Right) / 2)), ([int](($Rect.Top + $Rect.Bottom) / 2))
+}
+
+function Test-OnScreen($Rect) {
+    return ($null -ne $Rect) -and $primary.Bounds.Contains((Get-Center $Rect))
+}
+
 function Test-OnTaskbar($Rect) {
-    if ($null -eq $Rect) { return $false }
-    $point = New-Object System.Drawing.Point ([int](($Rect.Left + $Rect.Right) / 2)), ([int](($Rect.Top + $Rect.Bottom) / 2))
-    return $primary.Bounds.Contains($point) -and -not $primary.WorkingArea.Contains($point)
+    return (Test-OnScreen $Rect) -and -not $primary.WorkingArea.Contains((Get-Center $Rect))
+}
+
+function Test-SameRect($A, $B) {
+    return ($null -ne $A) -and ($null -ne $B) -and $A.Left -eq $B.Left -and $A.Top -eq $B.Top -and $A.Right -eq $B.Right -and $A.Bottom -eq $B.Bottom
 }
 
 function Get-IconRect([IntPtr]$Window, [int]$Id, [string]$Label) {
     $rect = New-Object MactatusCheck+RECT
     $result = [MactatusCheck]::IconRect($Window, $Id, [ref]$rect)
     if ($result -ne 0) {
-        Note ('{0} icon: not found (0x{1:X8})' -f $Label, $result)
+        Note ('  {0}: not found (0x{1:X8})' -f $Label, $result)
         return $null
     }
-    $where = if (Test-OnTaskbar $rect) { 'on the taskbar' } else { 'not on the taskbar (hidden icons?)' }
-    Note ('{0} icon: {1},{2} size {3}x{4}, {5}' -f $Label, $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top), $where)
+    $where = if (Test-OnTaskbar $rect) { 'on the taskbar' } elseif (Test-OnScreen $rect) { 'above the taskbar' } else { 'off the screen' }
+    Note ('  {0}: {1},{2} size {3}x{4}, {5}' -f $Label, $rect.Left, $rect.Top, ($rect.Right - $rect.Left), ($rect.Bottom - $rect.Top), $where)
     return $rect
 }
 
-# A real click on the icon when it is on the taskbar; otherwise the message the shell would send
-# (NOTIFYICON_VERSION_4: WM_APP + 2, wParam = x and y, lParam = event and icon id)
-function Invoke-Icon([IntPtr]$Window, [int]$Id, $Rect, [bool]$Right) {
-    if (Test-OnTaskbar $Rect) {
-        [MactatusCheck]::Click([int](($Rect.Left + $Rect.Right) / 2), [int](($Rect.Top + $Rect.Bottom) / 2), $Right)
-        return 'real mouse click'
+function Invoke-Click($Rect, [bool]$Right) {
+    $center = Get-Center $Rect
+    [MactatusCheck]::Click($center.X, $center.Y, $Right)
+}
+
+# Clicks an icon as a person would. Windows 11 puts new icons behind the ^ button (hidden icons);
+# Shell_NotifyIconGetRect then gives the button's place, the same for both icons. Open the hidden
+# icons with it first and click the icon inside. If that does not work, post the message the shell
+# would send (NOTIFYICON_VERSION_4: WM_APP + 2, wParam = x and y, lParam = event and icon id).
+function Invoke-Icon([IntPtr]$Window, [int]$Id, [bool]$Right) {
+    $rect = Get-IconRect $Window $Id "icon $Id"
+    $other = Get-IconRect $Window (3 - $Id) "icon $(3 - $Id)"
+    if ((Test-OnTaskbar $rect) -and (Test-SameRect $rect $other)) {
+        Invoke-Click $rect $false
+        Start-Sleep -Milliseconds 1500
+        $inside = Get-IconRect $Window $Id "icon $Id with the hidden icons open"
+        Save-Screen "hidden-icons-$Id-$(if ($Right) { 'right' } else { 'left' }).png"
+        if ((Test-OnScreen $inside) -and -not (Test-SameRect $inside $rect)) {
+            Invoke-Click $inside $Right
+            return 'real click inside the hidden icons'
+        }
+        [MactatusCheck]::Key(0x1B)
+        Start-Sleep -Milliseconds 500
+    } elseif (Test-OnTaskbar $rect) {
+        Invoke-Click $rect $Right
+        return 'real click on the taskbar'
     }
     $x = $primary.Bounds.Right - 40
     $y = $primary.Bounds.Bottom - 20
@@ -250,12 +290,42 @@ function Measure-App([System.Diagnostics.Process]$Process, [string]$Label) {
         $Label, $oneCore, ($oneCore / $cores), $cores, ($Process.WorkingSet64 / 1MB), ($Process.PrivateMemorySize64 / 1MB))
 }
 
+function Show-AllWindows([System.Diagnostics.Process]$Process, [string]$Label) {
+    $windows = [MactatusCheck]::AllWindows($Process.Id)
+    Note "  ${Label}: $($windows.Count) top-level windows"
+    foreach ($window in $windows) { Note "    $window" }
+}
+
+# taskkill without /f posts WM_CLOSE; the app should remove its icons and exit. If it does not,
+# record which windows are left and try WM_CLOSE on the app's message window directly.
 function Stop-Politely([System.Diagnostics.Process]$Process, [string]$Label) {
     # Windows PowerShell 5.1 would stop the script on taskkill's error text otherwise
     $ErrorActionPreference = 'Continue'
+    Show-AllWindows $Process 'before taskkill'
     $output = & taskkill.exe /pid $Process.Id 2>&1
     Note "${Label}: taskkill exit code $LASTEXITCODE ($(($output | Out-String).Trim()))"
-    Wait-Exit $Process $Label 15
+    if ($Process.WaitForExit(15000)) {
+        Note "${Label}: exit code $($Process.ExitCode)"
+        if ($Process.ExitCode -ne 0) { Fail "${Label}: exit code $($Process.ExitCode)" }
+        return
+    }
+    Note "${Label}: still running 15 s after taskkill"
+    Show-AllWindows $Process 'after taskkill'
+    Note "  message window still there: $([MactatusCheck]::FindByTitle('Mactatus.MessageWindow') -ne [IntPtr]::Zero)"
+    Stop-WithQuit $Process $Label
+}
+
+# Mactatus.exe --quit sends WM_CLOSE to the running copy's message window and waits for it (run.cmd uses it)
+function Stop-WithQuit([System.Diagnostics.Process]$Process, [string]$Label) {
+    Wait-Exit (Start-App @('--quit')) "${Label}: Mactatus.exe --quit" 20
+    if ($Process.WaitForExit(5000)) {
+        Note "${Label}: app exit code $($Process.ExitCode) after --quit"
+        if ($Process.ExitCode -ne 0) { Fail "${Label}: exit code $($Process.ExitCode)" }
+        return
+    }
+    Fail "${Label}: still running after --quit"
+    Show-AllWindows $Process 'after --quit'
+    $Process.Kill()
 }
 
 # Runs a script block on another thread and gives up after a while (changing system settings can hang)
@@ -306,10 +376,10 @@ try {
     $app = Start-App
     Start-Sleep -Seconds 12
     if ($app.HasExited) { throw "the app exited at start (exit code $($app.ExitCode))" }
-    $messages = [MactatusCheck]::FindWindow($null, 'Mactatus.MessageWindow')
+    $messages = [MactatusCheck]::FindByTitle('Mactatus.MessageWindow')
     Note "message window found: $($messages -ne [IntPtr]::Zero)"
-    $usageIcon = Get-IconRect $messages 1 'usage'
-    $systemIcon = Get-IconRect $messages 2 'system'
+    [void](Get-IconRect $messages 1 'usage icon')
+    [void](Get-IconRect $messages 2 'system icon')
     Show-Windows $app
     Save-Screen 'tray-1-started.png'
     Measure-App $app 'idle, windows closed'
@@ -322,18 +392,21 @@ try {
     [MactatusCheck]::Click([int]($area.Left + $area.Width / 2), [int]($area.Top + $area.Height / 2), $false)
     After $app 'a click in the middle of the screen (should close the window)' ''
 
-    $how = Invoke-Icon $messages 1 $usageIcon $false
+    Note 'clicking the usage icon:'
+    $how = Invoke-Icon $messages 1 $false
     After $app "a click on the usage icon ($how)" 'tray-3-usage-icon.png'
 
     [MactatusCheck]::Key(0x1B)
     After $app 'Esc (should close the window)' ''
 
-    $how = Invoke-Icon $messages 2 $systemIcon $false
+    Note 'clicking the system icon:'
+    $how = Invoke-Icon $messages 2 $false
     After $app "a click on the system icon ($how)" 'tray-4-system-icon.png'
     Measure-App $app 'system window open (measures every second)'
     After $app 'the measurement' 'tray-5-system-after-a-minute.png'
 
-    $how = Invoke-Icon $messages 1 $usageIcon $true
+    Note 'right-clicking the usage icon:'
+    $how = Invoke-Icon $messages 1 $true
     After $app "a right click on the usage icon ($how)" 'tray-6-menu.png'
     [MactatusCheck]::Key(0x1B)
     After $app 'Esc (should close the menu)' ''
@@ -353,7 +426,7 @@ try {
     Start-Sleep -Seconds 12
     if ($detail.HasExited) { throw "the app exited at start (exit code $($detail.ExitCode))" }
     Measure-App $detail 'metrics-detail'
-    Stop-Politely $detail 'metrics-detail'
+    Stop-WithQuit $detail 'metrics-detail'
 } catch {
     Fail "metrics-detail: $($_.Exception.Message)"
     if ($detail -and -not $detail.HasExited) { $detail.Kill() }

@@ -228,6 +228,9 @@ internal static unsafe partial class Native
     public static partial bool PostMessage(nint hwnd, uint message, nint wParam, nint lParam);
 
     [LibraryImport("user32.dll")]
+    public static partial uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(nint hwnd);
 

@@ -56,6 +56,12 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         var args = e.Args;
+        if (args.Contains("--quit"))
+        {
+            Shutdown(QuitRunningCopy() ? 0 : 1);
+            return;
+        }
+
         var snapshot = Array.IndexOf(args, "--snapshot");
         if (snapshot >= 0)
         {
@@ -80,6 +86,29 @@ public partial class App : Application
         }
 
         StartTray(forceDetail: args.Contains("--metrics-detail"));
+    }
+
+    /// <summary>
+    /// --quit: 켜져 있는 Mactatus의 숨은 메시지 창에 WM_CLOSE를 보내고 끝날 때까지 10초 기다린다.
+    /// 실제 Windows(Server 2025, 2026-12-17)에서 /f 없는 taskkill로는 이 앱이 꺼지지 않아서 run.cmd가 이것을 쓴다.
+    /// 켜져 있지 않았거나 꺼졌으면 true.
+    /// </summary>
+    private static bool QuitRunningCopy()
+    {
+        var existing = Native.FindWindow(null, MessageWindow.Title);
+        if (existing == 0) return true;
+        Native.GetWindowThreadProcessId(existing, out var processId);
+        Native.PostMessage(existing, Native.WM_CLOSE, 0, 0);
+        try
+        {
+            using var running = System.Diagnostics.Process.GetProcessById((int)processId);
+            return running.WaitForExit(TimeSpan.FromSeconds(10));
+        }
+        catch (ArgumentException)
+        {
+            // 벌써 끝났다
+            return true;
+        }
     }
 
     private void StartTray(bool forceDetail)

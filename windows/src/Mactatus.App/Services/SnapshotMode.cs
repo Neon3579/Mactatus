@@ -55,7 +55,9 @@ internal static class SnapshotMode
         var now = DateTimeOffset.Now;
         await File.WriteAllTextAsync(Path.Combine(folder, "summary.txt"), Summary(usage, latest, now), new UTF8Encoding(true));
 
+        // 서비스를 모두 끈 상태. 앱에서처럼 한 번 조회를 마쳐야 "불러오는 중"이 아니라 "방금 업데이트"로 보인다
         var empty = new UsageStore([], _ => false, () => TimeSpan.FromMinutes(3));
+        await empty.RefreshAsync();
         foreach (var (name, mode, taskbar) in new[]
         {
             ("light", ThemeMode.Light, TrayIconRenderer.LightLook),

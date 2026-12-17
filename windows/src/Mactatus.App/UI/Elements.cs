@@ -21,11 +21,15 @@ internal sealed class FractionBar : FrameworkElement
     public static readonly DependencyProperty TrackProperty = DependencyProperty.Register(
         nameof(Track), typeof(Brush), typeof(FractionBar), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty TrackStrokeProperty = DependencyProperty.Register(
+        nameof(TrackStroke), typeof(Brush), typeof(FractionBar), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public FractionBar()
     {
         Height = 6;
         SnapsToDevicePixels = true;
         SetResourceReference(TrackProperty, Theme.Track);
+        SetResourceReference(TrackStrokeProperty, Theme.TrackStroke);
         SetResourceReference(FillProperty, Theme.Success);
     }
 
@@ -50,6 +54,12 @@ internal sealed class FractionBar : FrameworkElement
         set => SetValue(TrackProperty, value);
     }
 
+    public Brush? TrackStroke
+    {
+        get => (Brush?)GetValue(TrackStrokeProperty);
+        set => SetValue(TrackStrokeProperty, value);
+    }
+
     /// <summary>값과 상태 색을 함께 바꾼다.</summary>
     public void Show(double fraction, string fillKey)
     {
@@ -63,7 +73,10 @@ internal sealed class FractionBar : FrameworkElement
         var height = ActualHeight;
         if (width <= 0 || height <= 0) return;
         var radius = height / 2;
-        context.DrawRoundedRectangle(Track, null, new Rect(0, 0, width, height), radius, radius);
+        if (Theme.TrackOutline(TrackStroke) is { } outline)
+            context.DrawRoundedRectangle(Track, outline, new Rect(0.5, 0.5, width - 1, height - 1), radius - 0.5, radius - 0.5);
+        else
+            context.DrawRoundedRectangle(Track, null, new Rect(0, 0, width, height), radius, radius);
         var fraction = double.IsNaN(Fraction) ? 0 : Math.Clamp(Fraction, 0, 1);
         if (fraction <= 0) return;
         // 아주 작은 값도 점으로는 보이게 한다
@@ -176,6 +189,9 @@ internal sealed class CoreBars : FrameworkElement
     public static readonly DependencyProperty TrackProperty = DependencyProperty.Register(
         nameof(Track), typeof(Brush), typeof(CoreBars), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty TrackStrokeProperty = DependencyProperty.Register(
+        nameof(TrackStroke), typeof(Brush), typeof(CoreBars), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty LabelProperty = DependencyProperty.Register(
         nameof(Label), typeof(Brush), typeof(CoreBars), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
@@ -196,6 +212,7 @@ internal sealed class CoreBars : FrameworkElement
     public CoreBars()
     {
         SetResourceReference(TrackProperty, Theme.Track);
+        SetResourceReference(TrackStrokeProperty, Theme.TrackStroke);
         SetResourceReference(LabelProperty, Theme.TextSecondary);
         SetResourceReference(SuccessProperty, Theme.Success);
         SetResourceReference(CautionProperty, Theme.Caution);
@@ -204,6 +221,7 @@ internal sealed class CoreBars : FrameworkElement
     }
 
     public Brush? Track { get => (Brush?)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
+    public Brush? TrackStroke { get => (Brush?)GetValue(TrackStrokeProperty); set => SetValue(TrackStrokeProperty, value); }
     public Brush? Label { get => (Brush?)GetValue(LabelProperty); set => SetValue(LabelProperty, value); }
     public Brush? Success { get => (Brush?)GetValue(SuccessProperty); set => SetValue(SuccessProperty, value); }
     public Brush? Caution { get => (Brush?)GetValue(CautionProperty); set => SetValue(CautionProperty, value); }
@@ -249,6 +267,7 @@ internal sealed class CoreBars : FrameworkElement
         }
         barWidth = Math.Clamp(barWidth, 1, 10);
         var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var outline = Theme.TrackOutline(TrackStroke);
 
         var x = 0.0;
         foreach (var (name, groupCores) in groups)
@@ -257,7 +276,10 @@ internal sealed class CoreBars : FrameworkElement
             foreach (var core in groupCores)
             {
                 var bar = new Rect(x, 0, barWidth, BarHeight);
-                context.DrawRoundedRectangle(Track, null, bar, 2, 2);
+                if (outline is not null && barWidth > 2)
+                    context.DrawRoundedRectangle(Track, outline, new Rect(x + 0.5, 0.5, barWidth - 1, BarHeight - 1), 1.5, 1.5);
+                else
+                    context.DrawRoundedRectangle(Track, null, bar, 2, 2);
                 var usage = Math.Clamp(core.Usage, 0, 1);
                 if (usage > 0.01)
                 {
