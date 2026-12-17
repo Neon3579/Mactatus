@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Mactatus.Core/Mactatus.Core.csproj" />
+    <Project Path="src/Mactatus.App/Mactatus.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Mactatus.Core.Tests/Mactatus.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,2 @@
+# Windows 배치 파일은 CRLF여야 안전하다
+*.cmd text eol=crlf

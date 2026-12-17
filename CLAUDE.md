@@ -13,6 +13,8 @@
 
 폴더 구조는 PLAN.md 5장을 따른다. Xcode 프로젝트 대신 루트의 `Package.swift` 하나로 빌드한다(Xcode에서 열 수 있음).
 
+①·②만 옮긴 **Windows 버전**이 `windows/`에 따로 있다(C#·WPF). 그쪽 작업은 맨 아래 "Windows 버전"과 [windows/README.md](windows/README.md)를 따른다.
+
 ## 환경
 
 - 대상: **macOS 26 이상만**(deployment target 26.0). 이전 버전용 분기·대체 디자인을 만들지 않는다
@@ -75,3 +77,17 @@
 - 단계를 마치면 PLAN.md 7장 로드맵에 완료 표시를 한다
 - 커밋은 사용자가 요청할 때만 한다
 - 단계별 추천 모델과 effort는 PLAN.md 11장을 따른다
+
+## Windows 버전 (`windows/`)
+
+결정 사항은 PLAN.md 12장, 빌드·확인 방법과 폴더 구조는 [windows/README.md](windows/README.md). 위의 보안·개인정보·비공식 경로·디자인 규칙은 그대로 적용한다(`~/.claude` 등은 `%USERPROFILE%\.claude` 등으로 읽는다).
+
+- 대상: **Windows 11 x64**. C# · .NET 10 · WPF 기본 Fluent 테마(`ThemeMode="System"`). Windows 10용 대체 디자인은 만들지 않지만 켜졌을 때 죽으면 안 된다
+- 범위: ① AI 사용량, ② 시스템 리소스(알림 영역 아이콘 + 창 + 설정 창). 노치 허브·메뉴바 서랍·음악·클립보드·블루투스는 만들지 않는다
+- Windows에서: `build.cmd`(→ `build\Mactatus\Mactatus.exe`), `run.cmd`(빌드 후 다시 띄움), `test.cmd [이름]`, `Mactatus.exe --snapshot <폴더>`, `Mactatus.exe --metrics-detail`
+- 리눅스(클라우드 세션)에서: `dotnet build windows/Mactatus.Windows.slnx`, `dotnet run --project windows/tests/Mactatus.Core.Tests`. 화면은 Wine으로 "죽지 않고 그려지는지"만 본다(방법은 README)
+- NuGet 패키지를 쓰지 않는다. 추가하려면 먼저 사용자에게 물어본다
+- Windows API가 필요 없는 계산(파서·창 위치·설정·측정 계산)은 `Mactatus.Core`에 두고 테스트한다. Win32 선언은 `Interop/Native.cs` 한곳에
+- 색은 Fluent 리소스 키로만 쓴다(고대비에서 시스템 색으로 바뀌게). 예외는 상태 색상 3개
+- `.cmd` 파일은 ASCII만(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽음), `.csproj`·`.props`의 XML 주석에 `--` 금지(MSBuild 실패)
+- 사용량 조회는 macOS판과 같은 테스트 샘플(`Packages/UsageKit/Tests/UsageKitTests/Fixtures`)을 쓴다. 파서를 바꾸면 두 쪽 테스트를 모두 돌린다
