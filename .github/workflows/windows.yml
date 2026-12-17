@@ -1,0 +1,101 @@
+# Windows version (windows/) on a GitHub-hosted Windows machine: build, Core tests, then
+# windows/ci/check.ps1 runs the app on the machine's desktop (snapshots, tray clicks, screenshots,
+# CPU and memory). Results: the run's artifact "mactatus-windows", and the same files as a zip in a
+# git blob whose id is in the run's notices (for tools that can read the API but not artifacts).
+name: Windows
+
+on:
+  push:
+    paths:
+      - 'windows/**'
+      - 'Packages/UsageKit/Tests/UsageKitTests/Fixtures/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # only for the results blob
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        shell: cmd
+        run: call windows\build.cmd
+
+      - name: Core tests
+        id: tests
+        continue-on-error: true
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          mkdir "%RUNNER_TEMP%\mactatus-ci" 2>nul
+          call windows\test.cmd > "%RUNNER_TEMP%\mactatus-ci\tests.txt" 2>&1
+          set CODE=%ERRORLEVEL%
+          type "%RUNNER_TEMP%\mactatus-ci\tests.txt"
+          exit /b %CODE%
+
+      - name: Run the app
+        id: check
+        continue-on-error: true
+        shell: pwsh
+        run: windows\ci\check.ps1 -Out "$env:RUNNER_TEMP\mactatus-ci"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mactatus-windows
+          path: ${{ runner.temp }}\mactatus-ci
+          if-no-files-found: warn
+
+      - name: Publish results
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'mactatus-ci'
+          if (-not (Test-Path $results)) { Write-Host '::warning::No results'; exit 0 }
+          function Escape([string]$text) { $text.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A') }
+
+          # The summaries as notices (readable through the check run's annotations)
+          foreach ($name in 'report.txt', 'tests.txt') {
+            $path = Join-Path $results $name
+            if (-not (Test-Path $path)) { continue }
+            $lines = @(Get-Content $path -Encoding utf8)
+            if ($name -eq 'tests.txt') { $lines = $lines | Select-Object -Last 25 }
+            Write-Host "::notice title=$name::$(Escape ($lines -join "`n"))"
+          }
+
+          # Everything as one zip in a git blob (not attached to any branch)
+          try {
+            $zip = Join-Path $env:RUNNER_TEMP 'mactatus-ci.zip'
+            Compress-Archive -Path (Join-Path $results '*') -DestinationPath $zip -Force
+            $body = @{ encoding = 'base64'; content = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip)) } | ConvertTo-Json -Compress
+            $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+            $blob = Invoke-RestMethod -Method Post -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/git/blobs" -Headers $headers -ContentType 'application/json' -Body $body
+            Write-Host "::notice title=results blob::$($blob.sha) $((Get-Item $zip).Length)"
+          } catch {
+            Write-Host "::warning title=results blob::$(Escape $_.Exception.Message)"
+          }
+
+      - name: Result
+        if: ${{ steps.tests.outcome == 'failure' || steps.check.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          Write-Host "::error::Core tests: ${{ steps.tests.outcome }}, app check: ${{ steps.check.outcome }}"
+          exit 1
