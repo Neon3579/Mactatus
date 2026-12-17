@@ -12,15 +12,9 @@ namespace Mactatus.App.Metrics;
 /// </summary>
 internal sealed class MetricsStore : IDisposable
 {
-    private static readonly TimeSpan DetailInterval = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan IdleInterval = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan SaverInterval = TimeSpan.FromSeconds(10);
-
-    /// <summary>자세히 재다가 이만큼 쉬면 기준점을 다시 잡는다(그동안의 평균이 보이지 않게).</summary>
-    private static readonly TimeSpan PrimeAfter = TimeSpan.FromSeconds(3);
-
     private readonly Dispatcher dispatcher;
     private readonly MetricsSampler sampler = new();
+    private readonly MetricsSchedule schedule = new();
     private readonly SemaphoreSlim signal = new(0, 1);
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Task? loop;
@@ -100,10 +94,12 @@ internal sealed class MetricsStore : IDisposable
         }
     }
 
+    private static string Found(bool found) => found ? "읽음" : "없음";
+
     private async Task RunAsync()
     {
-        var lastDetailed = TimeSpan.MinValue;
         var detailOpen = false;
+        var reportNext = false;
         while (!disposed)
         {
             if (paused || (!detailed && !iconVisible))
@@ -112,6 +108,7 @@ internal sealed class MetricsStore : IDisposable
                 {
                     sampler.CloseDetail();
                     detailOpen = false;
+                    Log.Info("metrics", "측정을 멈춰 무거운 카운터를 닫음");
                 }
                 await WaitAsync(Timeout.InfiniteTimeSpan);
                 continue;
@@ -122,32 +119,41 @@ internal sealed class MetricsStore : IDisposable
             SystemSnapshot snapshot;
             try
             {
-                if (isDetailed && clock.Elapsed - lastDetailed > PrimeAfter)
+                if (isDetailed && schedule.NeedsPrime(clock.Elapsed))
                 {
                     sampler.Prime(limit);
                     detailOpen = true;
+                    reportNext = true;
                     await WaitAsync(TimeSpan.FromMilliseconds(300));
                     if (disposed || paused || !detailed) continue;
                 }
-                else if (!isDetailed && detailOpen && clock.Elapsed - lastDetailed > TimeSpan.FromSeconds(30))
+                else if (!isDetailed && detailOpen && schedule.ShouldCloseDetail(clock.Elapsed))
                 {
                     // 창을 닫고 한동안 안 열면 무거운 카운터를 닫는다
                     sampler.CloseDetail();
                     detailOpen = false;
+                    Log.Info("metrics", "창을 닫은 지 30초: 무거운 카운터를 닫음");
                 }
                 snapshot = sampler.Sample(isDetailed, limit);
-                if (isDetailed) lastDetailed = clock.Elapsed;
+                if (isDetailed) schedule.DetailedSampled(clock.Elapsed);
+                if (isDetailed && reportNext)
+                {
+                    // 기준점을 잡은 뒤 첫 결과: 무엇을 읽었는지(값은 남기지 않는다)
+                    reportNext = false;
+                    Log.Info("metrics", $"자세히 재기 시작: GPU {Found(snapshot.Gpu is not null)}, 디스크 {Found(snapshot.Disk is not null)}, " +
+                        $"네트워크 {Found(snapshot.Network is not null)}, 배터리 {Found(snapshot.Battery is not null)}, 프로그램 {snapshot.Processes.Count}개");
+                }
             }
             catch (Exception error)
             {
                 Log.Error("metrics", $"측정 실패: {error.GetType().Name}");
-                await WaitAsync(IdleInterval);
+                await WaitAsync(MetricsSchedule.IdleInterval);
                 continue;
             }
 
             _ = dispatcher.BeginInvoke(() => Publish(snapshot, isDetailed));
             var saver = snapshot.Battery?.BatterySaver ?? (!isDetailed && BatteryDetails.SaverOn());
-            await WaitAsync(isDetailed ? DetailInterval : saver ? SaverInterval : IdleInterval);
+            await WaitAsync(MetricsSchedule.Interval(isDetailed, saver));
         }
     }
 

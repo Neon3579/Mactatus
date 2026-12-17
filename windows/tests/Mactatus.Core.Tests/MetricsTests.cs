@@ -7,6 +7,40 @@ namespace Mactatus.Core.Tests;
 internal static class MetricsTests
 {
     [Test]
+    public static void ScheduleStartsWithoutOverflow()
+    {
+        // 앱을 켠 직후(시간 0 근처)에 처음 자세히 잴 때도 기준점을 잡는다(예전에는 여기서 OverflowException)
+        var schedule = new MetricsSchedule();
+        Check.True(schedule.NeedsPrime(TimeSpan.Zero), "처음에는 기준점");
+        Check.True(schedule.NeedsPrime(TimeSpan.FromSeconds(0.2)), "켠 직후에도 기준점");
+        Check.True(schedule.ShouldCloseDetail(TimeSpan.FromSeconds(1)), "자세히 잰 적이 없으면 닫아도 됨");
+
+        schedule.DetailedSampled(TimeSpan.FromSeconds(10));
+        Check.True(!schedule.NeedsPrime(TimeSpan.FromSeconds(11.1)), "1초마다 재는 중에는 기준점을 다시 안 잡음");
+        Check.True(schedule.NeedsPrime(TimeSpan.FromSeconds(13.5)), "3초 넘게 쉬면 다시 잡음");
+        Check.True(!schedule.ShouldCloseDetail(TimeSpan.FromSeconds(25)), "창을 닫고 30초 전에는 카운터를 둠");
+        Check.True(schedule.ShouldCloseDetail(TimeSpan.FromSeconds(41)), "30초가 지나면 닫음");
+    }
+
+    [Test]
+    public static void ScheduleIntervals()
+    {
+        Check.Equal(TimeSpan.FromSeconds(1), MetricsSchedule.Interval(detailed: true, batterySaver: true), "창이 열려 있으면 1초");
+        Check.Equal(TimeSpan.FromSeconds(5), MetricsSchedule.Interval(detailed: false, batterySaver: false), "닫혀 있으면 5초");
+        Check.Equal(TimeSpan.FromSeconds(10), MetricsSchedule.Interval(detailed: false, batterySaver: true), "배터리 절약 모드 10초");
+    }
+
+    [Test]
+    public static void LastRunIsDueFirstTime()
+    {
+        var run = new LastRun();
+        Check.True(run.IsDue(TimeSpan.Zero, TimeSpan.FromMinutes(10)), "한 번도 안 했으면 할 때");
+        run.Mark(TimeSpan.FromSeconds(5));
+        Check.True(!run.IsDue(TimeSpan.FromSeconds(64), TimeSpan.FromMinutes(1)), "1분이 안 지남");
+        Check.True(run.IsDue(TimeSpan.FromSeconds(65), TimeSpan.FromMinutes(1)), "1분이 지남");
+    }
+
+    [Test]
     public static void Formats()
     {
         Check.Equal("16 GB", MetricsFormat.Memory(16UL << 30));

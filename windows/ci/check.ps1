@@ -4,14 +4,18 @@
 #
 # 1. --snapshot: PNGs of every window (light and dark) and summary.txt
 # 2. Tray mode: where the icons are, a second copy opens the usage window, a click outside closes it,
-#    clicks on the icons (real mouse clicks when the icon is on the taskbar, otherwise the message the
+#    clicks on the icons (real mouse clicks where the icon can be seen, otherwise the message the
 #    shell would send), Esc, the right-click menu. After each step: screenshot and the app's visible windows
-# 3. CPU and memory for 60 s: idle (windows closed), system window open, --metrics-detail
-# 4. Shutdown without force: taskkill (tray mode; if the app is still running, its windows are recorded)
+# 3. CPU and memory for 60 s: idle (windows closed), system window open, idle again once the heavy
+#    counters have closed, --metrics-detail
+# 4. What a screen reader sees in both windows (UI Automation names). Last in tray mode, because WPF
+#    does more work once a UI Automation client has connected
+# 5. Shutdown without force: taskkill (tray mode; if the app is still running, its windows are recorded)
 #    and Mactatus.exe --quit, as run.cmd does
-# 5. --snapshot again with high contrast on (turned off again afterwards)
-# 6. Crash reports the app left in the Windows event log
-# Results go to -Out; report.txt is the summary. Exit code 1 if a step failed.
+# 6. --snapshot again with high contrast on (turned off again afterwards)
+# 7. The app's own log of every run (--log), and crash reports in the Windows event log
+# Results go to -Out; report.txt is the summary. Exit code 1 if a step failed, the app logged an
+# exception, or it never measured in detail with the system window open.
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\build\Mactatus\Mactatus.exe'),
     [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'mactatus-ci'),
@@ -22,6 +26,8 @@ $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $reportPath = Join-Path $Out 'report.txt'
+$logs = Join-Path $Out 'logs'
+New-Item -ItemType Directory -Force -Path $logs | Out-Null
 Set-Content -Path $reportPath -Value 'Mactatus Windows check' -Encoding utf8
 $script:failed = $false
 $started = Get-Date
@@ -77,6 +83,19 @@ public static class MactatusCheck
     public static IntPtr FindByTitle(string title) { return FindWindow(null, title); }
 
     public static List<string> VisibleWindows(int pid) { return Windows(pid, true); }
+
+    public static List<IntPtr> VisibleHandles(int pid)
+    {
+        var result = new List<IntPtr>();
+        EnumWindows((hwnd, data) =>
+        {
+            int owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (owner == pid && IsWindowVisible(hwnd)) result.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return result;
+    }
 
     public static List<string> AllWindows(int pid) { return Windows(pid, false); }
 
@@ -165,7 +184,9 @@ public static class MactatusCheck
 
 $primary = [System.Windows.Forms.Screen]::PrimaryScreen
 
-function Start-App([string[]]$Arguments = @()) {
+# -Log: the app also writes its log to logs\<name>.log (--log)
+function Start-App([string[]]$Arguments = @(), [string]$Log) {
+    if ($Log) { $Arguments = @($Arguments) + @('--log', (Join-Path $logs "$Log.log")) }
     $info = New-Object System.Diagnostics.ProcessStartInfo $Exe
     $info.Arguments = ($Arguments | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $info.UseShellExecute = $false
@@ -266,6 +287,10 @@ function Invoke-Icon([IntPtr]$Window, [int]$Id, [bool]$Right) {
     } elseif (Test-OnTaskbar $rect) {
         Invoke-Click $rect $Right
         return 'real click on the taskbar'
+    } elseif ((Test-OnScreen $rect) -and -not (Test-SameRect $rect $other)) {
+        # The hidden icons are still open from an earlier click
+        Invoke-Click $rect $Right
+        return 'real click inside the open hidden icons'
     }
     $x = $primary.Bounds.Right - 40
     $y = $primary.Bounds.Bottom - 20
@@ -286,8 +311,18 @@ function Measure-App([System.Diagnostics.Process]$Process, [string]$Label) {
     }
     $oneCore = ($Process.TotalProcessorTime - $before).TotalSeconds / $clock.Elapsed.TotalSeconds * 100
     $cores = [Environment]::ProcessorCount
-    Note ('{0}: CPU {1:N2}% of one core ({2:N3}% of all {3} cores), working set {4:N0} MB, private {5:N0} MB' -f
-        $Label, $oneCore, ($oneCore / $cores), $cores, ($Process.WorkingSet64 / 1MB), ($Process.PrivateMemorySize64 / 1MB))
+    Note ('{0}: CPU {1:N2}% of one core ({2:N3}% of all {3} cores), working set {4:N0} MB, private {5:N0} MB, Task Manager memory {6}' -f
+        $Label, $oneCore, ($oneCore / $cores), $cores, ($Process.WorkingSet64 / 1MB), ($Process.PrivateMemorySize64 / 1MB), (Get-TaskManagerMemory $Process))
+}
+
+# What Task Manager shows as memory: the private working set
+function Get-TaskManagerMemory([System.Diagnostics.Process]$Process) {
+    try {
+        $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess = $($Process.Id)" -ErrorAction Stop
+        if ($perf) { return '{0:N0} MB' -f ($perf.WorkingSetPrivate / 1MB) }
+    } catch {
+    }
+    return 'unknown'
 }
 
 function Show-AllWindows([System.Diagnostics.Process]$Process, [string]$Label) {
@@ -317,7 +352,7 @@ function Stop-Politely([System.Diagnostics.Process]$Process, [string]$Label) {
 
 # Mactatus.exe --quit sends WM_CLOSE to the running copy's message window and waits for it (run.cmd uses it)
 function Stop-WithQuit([System.Diagnostics.Process]$Process, [string]$Label) {
-    Wait-Exit (Start-App @('--quit')) "${Label}: Mactatus.exe --quit" 20
+    Wait-Exit (Start-App @('--quit') "quit-$($Label -replace '[^A-Za-z0-9]+', '-')") "${Label}: Mactatus.exe --quit" 20
     if ($Process.WaitForExit(5000)) {
         Note "${Label}: app exit code $($Process.ExitCode) after --quit"
         if ($Process.ExitCode -ne 0) { Fail "${Label}: exit code $($Process.ExitCode)" }
@@ -328,15 +363,38 @@ function Stop-WithQuit([System.Diagnostics.Process]$Process, [string]$Label) {
     $Process.Kill()
 }
 
-# Runs a script block on another thread and gives up after a while (changing system settings can hang)
-function Invoke-WithTimeout([scriptblock]$Action, [int]$Seconds) {
+# Runs a script block on another thread and gives up after a while (changing system settings or
+# reading another app's windows can hang). Gives back the output lines, then the first error if any.
+function Invoke-WithTimeout([scriptblock]$Action, [int]$Seconds, [object[]]$Arguments = @()) {
     $shell = [PowerShell]::Create()
     [void]$shell.AddScript($Action.ToString())
+    foreach ($argument in $Arguments) { [void]$shell.AddArgument($argument) }
     $handle = $shell.BeginInvoke()
-    if (-not $handle.AsyncWaitHandle.WaitOne($Seconds * 1000)) { return "timed out after $Seconds s" }
-    $output = $shell.EndInvoke($handle)
-    if ($shell.Streams.Error.Count -gt 0) { return "error: $($shell.Streams.Error[0])" }
-    return ($output -join ' ')
+    if (-not $handle.AsyncWaitHandle.WaitOne($Seconds * 1000)) { return @("timed out after $Seconds s") }
+    $output = @($shell.EndInvoke($handle) | ForEach-Object { "$_" })
+    if ($shell.Streams.Error.Count -gt 0) { $output += "error: $($shell.Streams.Error[0])" }
+    return $output
+}
+
+# What a screen reader (Narrator) would read in the app's visible windows: their UI Automation names
+$readTexts = {
+    param([int]$ProcessId)
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    foreach ($handle in [MactatusCheck]::VisibleHandles($ProcessId)) {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+        $named = @(foreach ($element in $all) {
+            $name = $element.Current.Name
+            if ($name) { '{0}: {1}' -f $element.Current.ControlType.ProgrammaticName.Replace('ControlType.', ''), $name }
+        })
+        "'{0}': {1} elements, {2} with a name" -f $root.Current.Name, $all.Count, $named.Count
+        $named | Select-Object -First 80 | ForEach-Object { '  ' + $_ }
+    }
+}
+
+function Show-Texts([System.Diagnostics.Process]$Process, [string]$Label) {
+    Note "  ${Label}:"
+    foreach ($line in (Invoke-WithTimeout $readTexts 90 @($Process.Id))) { Note "    $line" }
 }
 
 # Environment
@@ -362,7 +420,7 @@ Note ''
 Note '== --snapshot'
 try {
     $snapshotFolder = Join-Path $Out 'snapshots'
-    Wait-Exit (Start-App @('--snapshot', $snapshotFolder)) 'snapshot' 180
+    Wait-Exit (Start-App @('--snapshot', $snapshotFolder) 'snapshot') 'snapshot' 180
     Get-ChildItem $snapshotFolder -ErrorAction SilentlyContinue | ForEach-Object { Note "  $($_.Name) $($_.Length) bytes" }
 } catch {
     Fail "snapshot: $($_.Exception.Message)"
@@ -373,7 +431,7 @@ Note ''
 Note '== Tray mode'
 $app = $null
 try {
-    $app = Start-App
+    $app = Start-App @() 'tray'
     Start-Sleep -Seconds 12
     if ($app.HasExited) { throw "the app exited at start (exit code $($app.ExitCode))" }
     $messages = [MactatusCheck]::FindByTitle('Mactatus.MessageWindow')
@@ -385,7 +443,7 @@ try {
     Measure-App $app 'idle, windows closed'
 
     # A second copy asks the running one to open the usage window, then exits
-    Wait-Exit (Start-App) 'second copy' 30
+    Wait-Exit (Start-App @() 'second-copy') 'second copy' 30
     After $app 'the second copy' 'tray-2-second-copy.png'
 
     $area = $primary.WorkingArea
@@ -404,12 +462,30 @@ try {
     After $app "a click on the system icon ($how)" 'tray-4-system-icon.png'
     Measure-App $app 'system window open (measures every second)'
     After $app 'the measurement' 'tray-5-system-after-a-minute.png'
+    [MactatusCheck]::Key(0x1B)
+    After $app 'Esc (should close the window)' ''
 
     Note 'right-clicking the usage icon:'
     $how = Invoke-Icon $messages 1 $true
     After $app "a right click on the usage icon ($how)" 'tray-6-menu.png'
     [MactatusCheck]::Key(0x1B)
     After $app 'Esc (should close the menu)' ''
+
+    # The heavy counters (GPU, disk, network, programs) close 30 s after the system window closes
+    Start-Sleep -Seconds 35
+    Measure-App $app 'idle again, 35 s after the windows closed'
+
+    Note 'what a screen reader sees:'
+    $how = Invoke-Icon $messages 1 $false
+    Start-Sleep -Seconds 2
+    Show-Texts $app "usage window ($how)"
+    [MactatusCheck]::Key(0x1B)
+    Start-Sleep -Seconds 1
+    $how = Invoke-Icon $messages 2 $false
+    Start-Sleep -Seconds 3
+    Show-Texts $app "system window ($how)"
+    [MactatusCheck]::Key(0x1B)
+    After $app 'Esc (should close the window)' ''
 
     Stop-Politely $app 'tray mode'
 } catch {
@@ -422,7 +498,7 @@ Note ''
 Note '== --metrics-detail'
 $detail = $null
 try {
-    $detail = Start-App @('--metrics-detail')
+    $detail = Start-App @('--metrics-detail') 'metrics-detail'
     Start-Sleep -Seconds 12
     if ($detail.HasExited) { throw "the app exited at start (exit code $($detail.ExitCode))" }
     Measure-App $detail 'metrics-detail'
@@ -432,7 +508,7 @@ try {
     if ($detail -and -not $detail.HasExited) { $detail.Kill() }
 }
 
-# 5. High contrast
+# 6. High contrast
 if (-not $SkipHighContrast) {
     Note ''
     Note '== --snapshot with high contrast'
@@ -440,7 +516,7 @@ if (-not $SkipHighContrast) {
         Note "high contrast $(Invoke-WithTimeout { [MactatusCheck]::SetHighContrast($true) } 60)"
         Start-Sleep -Seconds 5
         $contrastFolder = Join-Path $Out 'snapshots-high-contrast'
-        Wait-Exit (Start-App @('--snapshot', $contrastFolder)) 'high contrast snapshot' 180
+        Wait-Exit (Start-App @('--snapshot', $contrastFolder) 'snapshot-high-contrast') 'high contrast snapshot' 180
         Get-ChildItem $contrastFolder -ErrorAction SilentlyContinue | ForEach-Object { Note "  $($_.Name) $($_.Length) bytes" }
     } catch {
         Fail "high contrast snapshot: $($_.Exception.Message)"
@@ -449,7 +525,24 @@ if (-not $SkipHighContrast) {
     }
 }
 
-# 6. Crash reports
+# 7. The app's own log. An exception is a failure (the app keeps running after most of them, so
+# nothing else would show it), and with the system window open the app must have measured in detail.
+Note ''
+Note '== App logs (--log)'
+$detailStarted = -join (0xC790, 0xC138, 0xD788, 0x20, 0xC7AC, 0xAE30, 0x20, 0xC2DC, 0xC791 | ForEach-Object { [char]$_ })
+foreach ($file in (Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)) {
+    $lines = @(Get-Content $file.FullName -Encoding utf8)
+    Note "$($file.Name): $($lines.Count) lines"
+    foreach ($line in ($lines | Select-Object -First 80)) { Note "  $line" }
+    foreach ($line in $lines) {
+        if ($line -match ' ERROR ' -and $line -match 'Exception') { Fail "$($file.Name): $line" }
+    }
+    if ($file.BaseName -in 'tray', 'metrics-detail' -and -not ($lines -match [regex]::Escape($detailStarted))) {
+        Fail "$($file.Name): the app never measured in detail"
+    }
+}
+
+# Crash reports
 Note ''
 Note '== Event log (Application: .NET Runtime, Application Error) since the start'
 try {

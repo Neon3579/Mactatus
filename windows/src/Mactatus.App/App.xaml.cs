@@ -48,6 +48,8 @@ public partial class App : Application
     private bool forceDetail;
     private string usageIconKey = "";
     private string systemIconKey = "";
+    private IDisposable? logFile;
+    private bool quitting;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -56,6 +58,9 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
         var args = e.Args;
+        var logAt = Array.IndexOf(args, "--log");
+        if (logAt >= 0 && logAt + 1 < args.Length) OpenLogFile(args[logAt + 1]);
+
         if (args.Contains("--quit"))
         {
             Shutdown(QuitRunningCopy() ? 0 : 1);
@@ -66,6 +71,7 @@ public partial class App : Application
         if (snapshot >= 0)
         {
             var folder = snapshot + 1 < args.Length ? args[snapshot + 1] : Path.Combine(Environment.CurrentDirectory, "snapshots");
+            Log.Info("app", "스냅숏 모드");
             _ = RunSnapshotAsync(Path.GetFullPath(folder));
             return;
         }
@@ -75,6 +81,7 @@ public partial class App : Application
         {
             // 이미 켜져 있으면 그쪽 사용량 창을 열고 끝낸다
             var existing = Native.FindWindow(null, MessageWindow.Title);
+            Log.Info("app", existing != 0 ? "이미 켜져 있음: 그쪽에 사용량 창을 열어 달라고 보냄" : "이미 켜져 있지만 메시지 창을 찾지 못함");
             if (existing != 0)
             {
                 // 지금 앞에 있는 것은 이 프로세스이므로, 켜져 있는 쪽이 창을 앞으로 띄울 수 있게 허락한다
@@ -90,29 +97,59 @@ public partial class App : Application
 
     /// <summary>
     /// --quit: 켜져 있는 Mactatus의 숨은 메시지 창에 WM_CLOSE를 보내고 끝날 때까지 10초 기다린다.
-    /// 실제 Windows(Server 2025, 2026-12-17)에서 /f 없는 taskkill로는 이 앱이 꺼지지 않아서 run.cmd가 이것을 쓴다.
+    /// 실제 Windows(Server 2025, 2026-12-17)에서 /f 없는 taskkill로는 이 앱이 꺼지지 않을 때가 있어서 run.cmd가 이것을 쓴다.
     /// 켜져 있지 않았거나 꺼졌으면 true.
     /// </summary>
     private static bool QuitRunningCopy()
     {
         var existing = Native.FindWindow(null, MessageWindow.Title);
-        if (existing == 0) return true;
+        if (existing == 0)
+        {
+            Log.Info("app", "--quit: 켜져 있는 Mactatus가 없음");
+            return true;
+        }
         Native.GetWindowThreadProcessId(existing, out var processId);
         Native.PostMessage(existing, Native.WM_CLOSE, 0, 0);
         try
         {
             using var running = System.Diagnostics.Process.GetProcessById((int)processId);
-            return running.WaitForExit(TimeSpan.FromSeconds(10));
+            var exited = running.WaitForExit(TimeSpan.FromSeconds(10));
+            Log.Info("app", exited ? "--quit: 꺼짐" : "--quit: 10초 안에 꺼지지 않음");
+            return exited;
         }
         catch (ArgumentException)
         {
             // 벌써 끝났다
+            Log.Info("app", "--quit: 꺼짐");
             return true;
         }
     }
 
+    /// <summary>--log &lt;파일&gt;: 기록을 이 파일에도 남긴다(CI 확인, 문제를 찾을 때). 못 열면 파일 없이 계속한다.</summary>
+    private void OpenLogFile(string path)
+    {
+        try
+        {
+            logFile = Log.ToFile(Path.GetFullPath(path));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Log.Error("app", $"기록 파일을 열지 못함: {error.GetType().Name}");
+        }
+    }
+
+    /// <summary>앱을 끈다. 끄는 동안 창이 닫히며 다시 불려도 한 번만 기록한다.</summary>
+    private void Quit(string reason)
+    {
+        if (quitting) return;
+        quitting = true;
+        Log.Info("app", $"끄기: {reason}");
+        Shutdown();
+    }
+
     private void StartTray(bool forceDetail)
     {
+        Log.Info("app", forceDetail ? "알림 영역 모드(--metrics-detail)" : "알림 영역 모드");
         this.forceDetail = forceDetail;
         var settings = this.settings = AppSettings.Load();
         var messages = this.messages = new MessageWindow();
@@ -138,9 +175,10 @@ public partial class App : Application
         var usageView = this.usageView = new UsageFlyoutView(usage);
         usageView.RefreshRequested += () => _ = usage.RefreshAsync(force: true);
         usageView.SettingsRequested += () => OpenSettings(SettingsView.Page.Usage);
-        usageView.QuitRequested += Shutdown;
+        usageView.QuitRequested += () => Quit("사용량 창의 종료 단추");
         var usageFlyout = this.usageFlyout = new FlyoutWindow("AI 사용량", usageView);
         usageFlyout.IsVisibleChanged += (_, _) => OnUsageFlyoutVisibility();
+        usageFlyout.CloseRequestedWhileHidden += () => Quit("숨은 사용량 창에 WM_CLOSE");
         clock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(30) };
         clock.Tick += (_, _) => usageView.Update(DateTimeOffset.Now);
 
@@ -154,6 +192,7 @@ public partial class App : Application
         systemView.SettingsRequested += () => OpenSettings(SettingsView.Page.System);
         var systemFlyout = this.systemFlyout = new FlyoutWindow("시스템", systemView);
         systemFlyout.IsVisibleChanged += (_, _) => OnSystemFlyoutVisibility();
+        systemFlyout.CloseRequestedWhileHidden += () => Quit("숨은 시스템 창에 WM_CLOSE");
 
         // 알림 영역 아이콘
         var usageIcon = this.usageIcon = new TrayIcon(messages, UsageIconId);
@@ -165,7 +204,7 @@ public partial class App : Application
         systemIcon.ContextMenuRequested += ShowMenu;
 
         messages.ShowRequested += ShowUsageWithoutClick;
-        messages.CloseRequested += Shutdown;
+        messages.CloseRequested += () => Quit("메시지 창에 WM_CLOSE");
         messages.Idle += OnIdle;
         messages.Resumed += usage.Wake;
         messages.AppearanceChanged += ScheduleAppearanceUpdate;
@@ -347,7 +386,7 @@ public partial class App : Application
         result.Items.Add(Item("지금 새로 고침", () => _ = usage?.RefreshAsync(force: true)));
         result.Items.Add(Item("설정…", () => OpenSettings(SettingsView.Page.General)));
         result.Items.Add(new Separator());
-        result.Items.Add(Item("Mactatus 종료", Shutdown));
+        result.Items.Add(Item("Mactatus 종료", () => Quit("메뉴의 종료")));
         return result;
     }
 
@@ -506,5 +545,7 @@ public partial class App : Application
         messages?.Dispose();
         instance?.Dispose();
         base.OnExit(e);
+        Log.Info("app", $"끝남(종료 코드 {e.ApplicationExitCode})");
+        logFile?.Dispose();
     }
 }

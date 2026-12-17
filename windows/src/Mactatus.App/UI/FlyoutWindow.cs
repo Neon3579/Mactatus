@@ -29,6 +29,12 @@ internal sealed class FlyoutWindow : Window
     private bool anchored;
     private DateTime hiddenAt = DateTime.MinValue;
 
+    /// <summary>
+    /// 숨어 있는 동안 닫으라는 요청(WM_CLOSE)을 받음. 숨은 창은 사람이 닫을 수 없으니 다른 프로그램이
+    /// 앱을 끄라고 보낸 것이다(/f 없는 taskkill은 앱의 창에 WM_CLOSE를 보낸다).
+    /// </summary>
+    public event Action? CloseRequestedWhileHidden;
+
     public FlyoutWindow(string title, FrameworkElement content)
     {
         Title = title;
@@ -118,13 +124,14 @@ internal sealed class FlyoutWindow : Window
     }
 
     /// <summary>
-    /// Alt+F4 등으로 닫아도 없애지 않고 숨긴다(닫힌 창은 다시 열 수 없다).
-    /// 앱이 끝날 때는 WPF가 이 취소를 무시하고 닫는다.
+    /// Alt+F4 등으로 닫아도 없애지 않고 숨긴다(닫힌 창은 다시 열 수 없다). 숨어 있을 때 받은 요청은
+    /// 앱을 끄라는 뜻으로 알린다. 앱이 끝날 때는 WPF가 이 취소를 무시하고 닫는다.
     /// </summary>
     protected override void OnClosing(CancelEventArgs e)
     {
         e.Cancel = true;
-        HideFlyout();
+        if (IsVisible) HideFlyout();
+        else CloseRequestedWhileHidden?.Invoke();
         base.OnClosing(e);
     }
 

@@ -40,9 +40,9 @@ internal sealed unsafe class MetricsSampler : IDisposable
     private int processBufferSize;
 
     private BatteryDetails.Reading? batteryDetail;
-    private TimeSpan batteryDetailAt = TimeSpan.MinValue;
+    private readonly LastRun batteryDetailRead = new();
     private string? volumeLabel;
-    private TimeSpan volumeLabelAt = TimeSpan.MinValue;
+    private readonly LastRun volumeLabelRead = new();
 
     /// <summary>
     /// 비율(CPU 시간 차이·초당 바이트)의 기준점만 잡는다. 오래 쉬었다가 자세히 재기 시작할 때 부르고,
@@ -150,13 +150,13 @@ internal sealed unsafe class MetricsSampler : IDisposable
             if (string.IsNullOrEmpty(root)) return null;
             var drive = new DriveInfo(root);
             if (!drive.IsReady) return null;
-            if (volumeLabel is null || clock.Elapsed - volumeLabelAt > VolumeLabelInterval)
+            if (volumeLabel is null || volumeLabelRead.IsDue(clock.Elapsed, VolumeLabelInterval))
             {
                 var letter = root.TrimEnd('\\');
                 var label = drive.VolumeLabel;
                 // 탐색기처럼 이름이 없으면 "로컬 디스크 (C:)"
                 volumeLabel = string.IsNullOrWhiteSpace(label) ? $"로컬 디스크 ({letter})" : $"{label} ({letter})";
-                volumeLabelAt = clock.Elapsed;
+                volumeLabelRead.Mark(clock.Elapsed);
             }
             return new DiskReading(volumeLabel, drive.TotalSize, drive.AvailableFreeSpace,
                 query?.ReadSingle(DiskRead) ?? 0, query?.ReadSingle(DiskWrite) ?? 0);
@@ -172,9 +172,9 @@ internal sealed unsafe class MetricsSampler : IDisposable
     private BatteryReading? SampleBattery()
     {
         if (BatteryDetails.Basic() is not { } basic) return null;
-        if (clock.Elapsed - batteryDetailAt >= BatteryDetailInterval)
+        if (batteryDetailRead.IsDue(clock.Elapsed, BatteryDetailInterval))
         {
-            batteryDetailAt = clock.Elapsed;
+            batteryDetailRead.Mark(clock.Elapsed);
             try
             {
                 batteryDetail = BatteryDetails.Read();
