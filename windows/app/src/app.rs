@@ -867,13 +867,14 @@ impl App {
         // AI 사용량
         if previous.usage_icon_enabled != current.usage_icon_enabled {
             if current.usage_icon_enabled {
+                self.update_usage_icon(true);
                 self.usage_icon.show();
             } else {
                 self.usage_icon.hide();
             }
         }
         let providers_changed = ProviderId::ALL.iter().any(|id| previous.is_enabled(*id) != current.is_enabled(*id));
-        if providers_changed || previous.usage_icon_style != current.usage_icon_style {
+        if previous.usage_icon_enabled && (providers_changed || previous.usage_icon_style != current.usage_icon_style) {
             self.update_usage_icon(true);
         }
         if providers_changed {
@@ -888,12 +889,13 @@ impl App {
         // 시스템 리소스
         if previous.system_icon_enabled != current.system_icon_enabled {
             if current.system_icon_enabled {
+                self.update_system_icon(true);
                 self.system_icon.show();
             } else {
                 self.system_icon.hide();
             }
         }
-        if previous.system_icon_style != current.system_icon_style {
+        if previous.system_icon_enabled && previous.system_icon_style != current.system_icon_style {
             self.update_system_icon(true);
         }
         if previous.process_count != current.process_count {
@@ -1081,6 +1083,7 @@ impl App {
 
     fn update_usage_icon(&mut self, force: bool) {
         let settings = self.settings.get();
+        if !settings.usage_icon_enabled { return; }
         let style = settings.usage_icon_style;
         let percent = self.usage.headline(|id| settings.is_enabled(id)).map(|(_, window)| window.used_percent);
         let tooltip = usage_tooltip(&self.usage, settings);
@@ -1097,6 +1100,7 @@ impl App {
     // 시스템 리소스
 
     fn update_system_icon(&mut self, force: bool) {
+        if !self.settings.get().system_icon_enabled { return; }
         let style = self.settings.get().system_icon_style;
         let latest = self.metrics.latest.as_ref();
         let cpu = latest.and_then(|snapshot| snapshot.cpu.as_ref()).map(|cpu| cpu.total);

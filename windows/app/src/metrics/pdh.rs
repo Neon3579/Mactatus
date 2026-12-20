@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use windows::Win32::System::Performance::{
-    PDH_FMT, PDH_FMT_COUNTERVALUE_ITEM_W, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PdhGetFormattedCounterValue, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
 };
 use windows::core::PCWSTR;
 
@@ -87,7 +87,11 @@ impl Query {
 
     /// 인스턴스가 하나뿐인 카운터(예: _Total)의 값.
     pub fn read_single(&mut self, path: &str) -> Option<f64> {
-        self.read(path)?.into_values().next()
+        let counter = *self.counters.get(path)?;
+        let mut value = PDH_FMT_COUNTERVALUE::default();
+        let status = unsafe { PdhGetFormattedCounterValue(counter, FORMAT, None, &mut value) };
+        if status != 0 || value.CStatus > 1 { return None; }
+        Some(unsafe { value.Anonymous.doubleValue })
     }
 }
 

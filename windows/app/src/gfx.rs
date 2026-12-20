@@ -365,7 +365,12 @@ pub struct Surface {
     pub height: i32,
     target: ID2D1DCRenderTarget,
     /// 그림(앨범아트·미리보기)을 이 렌더 타깃용으로 바꿔 둔 것. 그림 번호로 찾는다
-    bitmaps: RefCell<HashMap<u64, ID2D1Bitmap>>,
+    bitmaps: RefCell<HashMap<u64, CachedBitmap>>,
+}
+
+struct CachedBitmap {
+    bitmap: ID2D1Bitmap,
+    used: bool,
 }
 
 impl Surface {
@@ -426,6 +431,8 @@ impl Surface {
             paint(&canvas);
             drop(canvas);
             let result = self.target.EndDraw(None, None);
+            // 이전 탭의 미리보기와 앨범아트는 다음 프레임에 쓰이지 않으면 바로 놓는다.
+            self.bitmaps.borrow_mut().retain(|_, entry| std::mem::take(&mut entry.used));
             // 픽셀을 바로 읽을 수 있게 GDI가 비트맵에 다 쓸 때까지 기다린다
             let _ = GdiFlush();
             result
@@ -449,7 +456,7 @@ pub struct Canvas<'a> {
     pub gfx: &'a Gfx,
     brush: ID2D1SolidColorBrush,
     opacity: std::cell::Cell<f32>,
-    bitmaps: &'a RefCell<HashMap<u64, ID2D1Bitmap>>,
+    bitmaps: &'a RefCell<HashMap<u64, CachedBitmap>>,
 }
 
 impl Canvas<'_> {
@@ -587,27 +594,29 @@ impl Canvas<'_> {
         let _ = result;
     }
 
-    /// 글자를 사각형 안에 그린다(세로 가운데, 넘치면 말줄임). 그린 글자 폭을 돌려준다.
-    pub fn text(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align) -> f32 {
-        let Ok(layout) = self.gfx.layout(text, font, rect.w, rect.h, align, false) else { return 0.0 };
-        unsafe {
-            self.target.DrawTextLayout(
-                point(rect.x, rect.y),
-                &layout,
-                self.brush(color),
-                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-            );
-            metrics(&layout).map(|metrics| metrics.width).unwrap_or(0.0)
-        }
+    pub fn text(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align) {
+        self.draw_text(text, rect, font, color, align, false, None);
     }
 
-    /// 여러 줄 글자(위쪽 정렬). 쓴 높이를 돌려준다.
-    pub fn paragraph(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align) -> f32 {
-        let Ok(layout) = self.gfx.layout(text, font, rect.w, rect.h, align, true) else { return 0.0 };
+    pub fn paragraph(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align) {
+        self.draw_text(text, rect, font, color, align, true, None);
+    }
+
+    /// 그림자와 본문은 위치·색만 다르므로 DirectWrite 레이아웃을 공유한다.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_text(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align, wrap: bool, shadow: Option<(Color, f32)>) {
+        let Ok(layout) = self.gfx.layout(text, font, rect.w, rect.h, align, wrap) else { return };
         unsafe {
-            let _ = layout.SetParagraphAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-            self.target.DrawTextLayout(point(rect.x, rect.y), &layout, self.brush(color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            metrics(&layout).map(|metrics| metrics.height).unwrap_or(0.0)
+            let options = if wrap {
+                let _ = layout.SetParagraphAlignment(windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+                D2D1_DRAW_TEXT_OPTIONS_CLIP
+            } else {
+                D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
+            };
+            if let Some((shade, dy)) = shadow {
+                self.target.DrawTextLayout(point(rect.x, rect.y + dy), &layout, self.brush(shade), options);
+            }
+            self.target.DrawTextLayout(point(rect.x, rect.y), &layout, self.brush(color), options);
         }
     }
 
@@ -647,8 +656,9 @@ impl Canvas<'_> {
     }
 
     fn bitmap(&self, image: &Image) -> Option<ID2D1Bitmap> {
-        if let Some(bitmap) = self.bitmaps.borrow().get(&image.id) {
-            return Some(bitmap.clone());
+        if let Some(entry) = self.bitmaps.borrow_mut().get_mut(&image.id) {
+            entry.used = true;
+            return Some(entry.bitmap.clone());
         }
         // 픽셀 길이가 `width * height * 4`와 맞지 않으면 raw 포인터를 넘기지 않는다.
         let (stride, needed) = crate::image::pixel_layout(image.width, image.height)?;
@@ -667,7 +677,7 @@ impl Canvas<'_> {
         if bitmaps.len() >= 64 {
             bitmaps.clear();
         }
-        bitmaps.insert(image.id, bitmap.clone());
+        bitmaps.insert(image.id, CachedBitmap { bitmap: bitmap.clone(), used: true });
         Some(bitmap)
     }
 
@@ -678,4 +688,19 @@ impl Canvas<'_> {
     pub fn pop_clip(&self) {
         unsafe { self.target.PopAxisAlignedClip() };
     }
+}
+
+#[test]
+fn surface_drops_unused_bitmaps_after_switching_tabs() {
+    let gfx = Gfx::new().unwrap();
+    let surface = Surface::new(&gfx, 8, 8).unwrap();
+    let image = Image::new(2, 2, vec![255; 16]).unwrap();
+    for _ in 0..2 {
+        surface.draw(&gfx, 1.0, |canvas| {
+            assert!(canvas.bitmap(&image).is_some());
+        }).unwrap();
+        assert_eq!(surface.bitmaps.borrow().len(), 1);
+    }
+    surface.draw(&gfx, 1.0, |_| {}).unwrap();
+    assert!(surface.bitmaps.borrow().is_empty());
 }

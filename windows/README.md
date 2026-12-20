@@ -108,8 +108,10 @@ build\Mactatus\Mactatus.exe --snapshot snapshots
 켠 뒤 12초쯤 지나서 PowerShell로 60초 동안의 CPU 사용률(한 코어 기준, macOS판의 `ps`와 같은 기준)과 메모리를 잰다.
 
 ```powershell
-$p = Get-Process Mactatus; $a = $p.TotalProcessorTime; Start-Sleep 60; $p.Refresh(); "CPU {0:N2}% · 메모리 {1:N0}MB" -f (($p.TotalProcessorTime - $a).TotalSeconds / 60 * 100), ($p.WorkingSet64 / 1MB)
+.\measure.ps1 -Seconds 60 -CheckIsland
 ```
+
+스크립트는 앱 전체의 CPU 시간 차이를 실제 경과 시간으로 나눈다. 작업 집합(물리 메모리에 올라온 공유·전용 페이지)과 전용 바이트(프로세스 전용으로 커밋한 메모리)는 1초 간격으로 평균과 최댓값을 구한다. `-CheckIsland`는 측정 중 창이 숨거나 높이가 2픽셀 넘게 달라지면 중단한다. 숨김 상태를 잴 때는 이 옵션을 뺀다.
 
 - 대기 중(아일랜드 미니): 목표 CPU 0.5% 미만, 메모리 100MB 미만. 5초(에너지 절약 중 10초)마다 CPU·메모리와 선택한 GPU·배터리를 재고, 화면이 잠기거나 꺼지거나 절전이면 멈춘다. 전체 화면 앱 때문에 아일랜드가 숨고 시스템 아이콘도 꺼져 있으면 재지 않는다
 - 기능 모듈은 바뀔 때만 일한다: 폴더(다운로드·스크린샷)는 ReadDirectoryChangesW, 클립보드는 클립보드 리스너, 음악은 미디어 세션 이벤트, 블루투스는 장치 알림. 다른 앱의 알림 목록은 한 번 읽는 데 수십 ms가 들어 몇 초마다 읽지 않고, Windows 알림 배너가 나타날 때(아래 "읽는 것" 참고)와 알림 탭을 열 때, 그 밖에는 5분에 한 번만 읽는다

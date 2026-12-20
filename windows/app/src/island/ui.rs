@@ -311,7 +311,10 @@ impl<'a> Ui<'a> {
         self.gfx.measure(text, font).0.ceil()
     }
 
-    /// 한 줄 글자(세로 가운데, 넘치면 말줄임).
+    pub fn is_measuring(&self) -> bool {
+        self.canvas.is_none()
+    }
+
     pub fn text(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align) {
         if let Some(canvas) = self.canvas {
             canvas.text(text, rect, font, color, align);
@@ -586,8 +589,9 @@ impl<'a> Ui<'a> {
         const GROUP_GAP: f32 = 12.0;
         let label_font = Font::text(11.0);
         let height = BAR_HEIGHT + LABEL_GAP + self.line_height(label_font);
+        if self.is_measuring() { return height; }
         let groups = CoreGroup::from(cores);
-        if groups.is_empty() || self.canvas.is_none() {
+        if groups.is_empty() {
             return height;
         }
         let total: usize = groups.iter().map(|group| group.cores.len()).sum();

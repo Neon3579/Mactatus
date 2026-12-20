@@ -114,6 +114,10 @@ impl ClipboardItem {
             }
     }
 
+    pub(super) fn matches_query(&self, lowercase_query: &str) -> bool {
+        lowercase_query.is_empty() || self.search_text().to_lowercase().contains(lowercase_query)
+    }
+
     fn search_text(&self) -> Cow<'_, str> {
         match self.kind {
             ClipboardKind::Text => Cow::Borrowed(self.text.as_deref().unwrap_or("")),
@@ -210,7 +214,7 @@ pub fn filtered<'a>(items: &'a [ClipboardItem], query: &str) -> Vec<&'a Clipboar
     let query = query.trim().to_lowercase();
     let (pinned, others): (Vec<_>, Vec<_>) = items
         .iter()
-        .filter(|item| query.is_empty() || item.search_text().to_lowercase().contains(&query))
+        .filter(|item| item.matches_query(&query))
         .partition(|item| item.is_pinned);
     pinned.into_iter().chain(others).collect()
 }

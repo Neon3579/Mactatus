@@ -1,6 +1,8 @@
 //! 클립보드 탭: 검색 칸 · 고정하지 않은 기록 지우기 · 기록(고정한 것이 위). 누르면 다시 복사한다.
 
-use mactatus_core::island::clipboard::{ClipboardKind, filtered};
+use mactatus_core::island::clipboard::ClipboardKind;
+use mactatus_core::island::clipboard_list::{self, Kind, Row, Screenshot};
+use mactatus_core::uuid::Uuid;
 
 use crate::gfx::{Align, Font, Rect};
 use crate::modules::clipboard::VISIBLE_ROWS;
@@ -18,7 +20,16 @@ const GLYPH_DOCUMENT: char = '\u{E8A5}';
 const ROW_HEIGHT: f32 = 46.0;
 const SEARCH_WIDTH: f32 = 180.0;
 
-pub fn paint(ui: &mut Ui, data: &IslandData, (search, composing, filter, preview): (&str, &str, u8, Option<&str>), x: f32, y: f32, width: f32) -> f32 {
+#[derive(Default)]
+pub struct Query<'a> {
+    pub search: &'a str,
+    pub composing: &'a str,
+    pub filter: u8,
+    pub preview: Option<&'a Preview>,
+}
+
+pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, width: f32) -> f32 {
+    let Query { search, composing, filter, preview } = query;
     let module = data.modules.clipboard.as_ref();
     let shots = data.modules.screenshots.as_ref();
     let grid = data.settings.clipboard_grid;
@@ -81,73 +92,29 @@ pub fn paint(ui: &mut Ui, data: &IslandData, (search, composing, filter, preview
         fx = r.right() + 4.0;
     }
     cy += 36.0;
-    let mut entries = Vec::new();
-    if let Some(m) = module {
-        for item in filtered(&m.items, search) {
-            let Some(index) = m.index_of(item.id) else { continue };
-            let text = item.text.as_deref().unwrap_or_default().trim();
-            let kind = match item.kind {
-                ClipboardKind::Image => "이미지",
-                ClipboardKind::Files => "파일",
-                ClipboardKind::Text if text.starts_with("https://") || text.starts_with("http://") => "링크",
-                ClipboardKind::Text => "텍스트",
-            };
-            let image = match item.kind {
-                ClipboardKind::Image => item.image_name.as_deref().and_then(|name| m.thumbnail(name)),
-                ClipboardKind::Files => item.paths.as_ref().and_then(|p| p.first()).and_then(|path| data.modules.icon(path, Look::Icon)),
-                ClipboardKind::Text => None,
-            };
-            let summary = if item.kind == ClipboardKind::Text { text.chars().take(300).collect() } else { item.summary() };
-            entries.push(Entry { target: Target::Item(Tab::Clipboard, index as u16), kind, image, summary, pinned: item.is_pinned, date: item.date });
-        }
-    }
-    if let Some(s) = shots {
-        for (index, file) in s.recent.iter().enumerate() {
-            if !file.name.to_lowercase().contains(&search.trim().to_lowercase()) && !"스크린샷".contains(search.trim()) { continue; }
-            let duplicate = s.hashes.iter().find(|(p, _)| p == &file.path).and_then(|(_, hash)| {
-                let m = module?;
-                entries.iter_mut().find(|entry| {
-                    let Target::Item(Tab::Clipboard, i) = entry.target else { return false };
-                    m.items[i as usize].image_hash.as_ref() == Some(hash) && entry.date.abs_diff(file.time) < 10_000
-                })
-            });
-            if let Some(entry) = duplicate {
-                entry.kind = "스크린샷";
-                entry.summary = file.name.clone();
-                continue;
-            }
-            entries.push(Entry {
-                target: Target::Item(Tab::Screenshots, index as u16), kind: "스크린샷", date: file.time,
-                summary: file.name.clone(), image: data.modules.icon(&file.path, Look::Thumbnail), pinned: false,
-            });
-        }
-    }
-    entries.retain(|e| match filter {
-        1 => matches!(e.kind, "이미지" | "스크린샷"),
-        2 => e.kind == "스크린샷",
-        3 => e.kind == "텍스트",
-        4 => e.kind == "링크",
-        5 => e.kind == "파일",
-        6 => e.pinned,
-        _ => true,
-    });
-    entries.sort_by_key(|e| (!e.pinned, std::cmp::Reverse(e.date)));
+    let items = module.map_or(&[][..], |m| m.items.as_slice());
+    let screenshots = shots.into_iter().flat_map(|s| s.recent.iter().map(|file| Screenshot {
+        name: &file.name,
+        time: file.time,
+        hash: s.hashes.iter().find(|(path, _)| path == &file.path).map(|(_, hash)| hash.as_str()),
+    }));
+    let entries = clipboard_list::rows(items, screenshots, search, filter);
     if entries.is_empty() {
         return cy - y + ui.empty_state(GLYPH, "표시할 항목이 없어요", "다른 분류를 선택하거나 검색어를 바꿔 보세요.", x, cy, width);
     }
     if let Some(key) = preview
-        && let Some(entry) = entries.iter().find(|e| preview_key(data, e.target).as_deref() == Some(key))
+        && let Some(entry) = entries.iter().find(|row| key.matches(data, row))
     {
         ui.text_button(x + width, cy, Target::Action(Tab::Clipboard, 2), '\u{E711}', "닫기");
-        ui.text(entry.kind, Rect::new(x, cy, width - 90.0, 28.0), font, palette.secondary, Align::Start);
+        ui.text(label(entry.kind), Rect::new(x, cy, width - 90.0, 28.0), font, palette.secondary, Align::Start);
         let r = Rect::new(x, cy + 34.0, width, 230.0);
-        ui.row(r, entry.target, "복사");
-        if let Some(image) = entry.image {
+        ui.row(r, target(entry), "복사");
+        if let Some(image) = row_image(data, entry) {
             let scale = (r.w / image.width as f32).min(r.h / image.height as f32);
             let (w, h) = (image.width as f32 * scale, image.height as f32 * scale);
             ui.image(image, Rect::new(r.center_x() - w / 2.0, r.center_y() - h / 2.0, w, h), 6.0);
         } else {
-            ui.limited_text(&entry.summary, r, Font::text(15.0), palette.text);
+            ui.limited_text(&entry.summary(), r, Font::text(15.0), palette.text);
         }
         return r.bottom() - y;
     }
@@ -160,51 +127,86 @@ pub fn paint(ui: &mut Ui, data: &IslandData, (search, composing, filter, preview
     for (i, e) in entries.iter().take(count).enumerate() {
         let r = Rect::new(x + (i % cols) as f32 * (w + gap), cy + (i / cols) as f32 * (h + gap), w, h);
         let when = ago(e.date, data.now);
-        let name = format!("{} {} {when}", e.kind, e.summary);
+        let summary = e.summary();
+        let image = row_image(data, e);
+        let name = format!("{} {summary} {when}", label(e.kind));
         ui.fill_rounded(r, 9.0, palette.card);
         ui.stroke_rounded(r, 9.0, palette.card_stroke, 1.0);
-        ui.row(r, e.target, &name);
+        ui.row(r, target(e), &name);
         let icon = if grid { Rect::new(r.x + 5.0, r.y + 5.0, w - 10.0, h - 36.0) }
             else { Rect::new(r.x + 7.0, r.y + 5.0, 50.0, 36.0) };
-        if let Some(image) = e.image.filter(|_| e.kind != "파일" || !grid) {
+        if let Some(image) = image.filter(|_| e.kind != Kind::Files || !grid) {
             ui.image(image, icon, 6.0);
-        } else if grid && matches!(e.kind, "텍스트" | "링크") {
-            ui.limited_text(&e.summary, Rect::new(r.x + 12.0, r.y + 10.0, w - 24.0, 78.0), Font::text(13.0), palette.text);
+        } else if grid && matches!(e.kind, Kind::Text | Kind::Link) {
+            ui.limited_text(&summary, Rect::new(r.x + 12.0, r.y + 10.0, w - 24.0, 78.0), Font::text(13.0), palette.text);
         } else {
-            let glyph = match e.kind { "스크린샷" | "이미지" => '\u{EB9F}', "링크" => '\u{E71B}', _ => GLYPH_DOCUMENT };
+            let glyph = match e.kind { Kind::Screenshot | Kind::Image => '\u{EB9F}', Kind::Link => '\u{E71B}', _ => GLYPH_DOCUMENT };
             let frame = if grid { Rect::new(r.center_x() - 18.0, r.y + 13.0, 36.0, 36.0) } else { icon };
-            if let Some(image) = e.image { ui.image(image, frame, 3.0); }
+            if let Some(image) = image { ui.image(image, frame, 3.0); }
             else { ui.glyph(glyph, frame, 22.0, palette.secondary); }
             if grid {
-                ui.text(&e.summary, Rect::new(r.x + 8.0, r.y + 54.0, w - 16.0, 26.0), font, palette.text, Align::Center);
+                ui.text(&summary, Rect::new(r.x + 8.0, r.y + 54.0, w - 16.0, 26.0), font, palette.text, Align::Center);
             }
         }
         let left = if grid { r.x + 10.0 } else { r.x + 67.0 };
         if !grid {
-            ui.text(&e.summary, Rect::new(left, r.y + 2.0, w - 84.0, 22.0), font, palette.text, Align::Start);
+            ui.text(&summary, Rect::new(left, r.y + 2.0, w - 84.0, 22.0), font, palette.text, Align::Start);
         }
         let foot = Rect::new(left, r.bottom() - if grid { 28.0 } else { 23.0 }, r.right() - left - 10.0, 20.0);
         if e.pinned { ui.glyph(GLYPH_PIN, Rect { w: 14.0, ..foot }, 11.0, palette.focus); }
-        ui.text(e.kind, Rect { x: left + if e.pinned { 18.0 } else { 0.0 }, w: 76.0, ..foot }, Font::semibold(11.5), palette.secondary, Align::Start);
+        ui.text(label(e.kind), Rect { x: left + if e.pinned { 18.0 } else { 0.0 }, w: 76.0, ..foot }, Font::semibold(11.5), palette.secondary, Align::Start);
         ui.text(&when, foot, Font::text(11.5), palette.tertiary, Align::End);
     }
     cy += count.div_ceil(cols) as f32 * (h + gap);
     cy - y
 }
 
-struct Entry<'a> {
-    target: Target,
-    kind: &'static str,
-    image: Option<&'a crate::image::Image>,
-    summary: String,
-    pinned: bool,
-    date: i64,
+fn label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "텍스트",
+        Kind::Link => "링크",
+        Kind::Files => "파일",
+        Kind::Image => "이미지",
+        Kind::Screenshot => "스크린샷",
+    }
 }
 
-pub fn preview_key(data: &IslandData, target: Target) -> Option<String> {
+fn target(row: &Row) -> Target {
+    Target::Item(if row.item.is_some() { Tab::Clipboard } else { Tab::Screenshots }, row.index as u16)
+}
+
+fn row_image<'a>(data: &'a IslandData, row: &Row) -> Option<&'a crate::image::Image> {
+    let modules = data.modules;
+    let Some(item) = row.item else {
+        return modules.icon(modules.screenshots.as_ref()?.path(row.index as u16)?, Look::Thumbnail);
+    };
+    match item.kind {
+        ClipboardKind::Image => modules.clipboard.as_ref()?.thumbnail(item.image_name.as_deref()?),
+        ClipboardKind::Files => modules.icon(item.paths.as_ref()?.first()?, Look::Icon),
+        ClipboardKind::Text => None,
+    }
+}
+
+pub enum Preview {
+    Clipboard(Uuid),
+    Screenshot(String),
+}
+
+impl Preview {
+    fn matches(&self, data: &IslandData, row: &Row) -> bool {
+        match (self, row.item) {
+            (Self::Clipboard(id), Some(item)) => *id == item.id,
+            (Self::Screenshot(path), None) => data.modules.screenshots.as_ref()
+                .and_then(|s| s.path(row.index as u16)) == Some(path.as_str()),
+            _ => false,
+        }
+    }
+}
+
+pub fn preview_key(data: &IslandData, target: Target) -> Option<Preview> {
     match target {
-        Target::Item(Tab::Clipboard, i) => Some(format!("{:?}", data.modules.clipboard.as_ref()?.items.get(i as usize)?.id)),
-        Target::Item(Tab::Screenshots, i) => Some(data.modules.screenshots.as_ref()?.path(i)?.to_owned()),
+        Target::Item(Tab::Clipboard, i) => Some(Preview::Clipboard(data.modules.clipboard.as_ref()?.items.get(i as usize)?.id)),
+        Target::Item(Tab::Screenshots, i) => Some(Preview::Screenshot(data.modules.screenshots.as_ref()?.path(i)?.to_owned())),
         _ => None,
     }
 }
@@ -224,7 +226,7 @@ fn combined_tab_keeps_both_sources_independent() {
         assert_eq!(data.tabs().contains(&Tab::Clipboard), modules.clipboard.is_some() || modules.screenshots.is_some());
         let state = Interaction::default();
         let mut ui = Ui::measuring(&gfx, &Palette::DARK, &state);
-        paint(&mut ui, &data, (search, "", filter, None), 0.0, 0.0, 568.0);
+        paint(&mut ui, &data, Query { search, filter, ..Default::default() }, 0.0, 0.0, 568.0);
         ui.hits.iter().filter(|h| matches!(h.target, Target::Item(..))).count()
     };
     assert_eq!(items(&modules, 0, ""), 10);
@@ -242,4 +244,8 @@ fn combined_tab_keeps_both_sources_independent() {
     assert_eq!(items(&modules, 0, ""), 0);
     modules.clipboard = clipboard;
     assert_eq!(items(&modules, 0, ""), 4);
+    let clip = modules.clipboard.as_mut().unwrap();
+    clip.items = (0..200).map(|i| mactatus_core::island::clipboard::ClipboardItem::from_text(i.to_string(), i)).collect();
+    assert_eq!(items(&modules, 0, ""), VISIBLE_ROWS);
+    assert_eq!(items(&modules, 0, "100"), 1, "표시 개수 제한 전에 검색");
 }

@@ -27,7 +27,7 @@ use super::pdh::Query;
 use crate::win::{from_wide, from_wide_ptr, own, raw, wide};
 
 const CPU_UTILITY: &str = r"\Processor Information(*)\% Processor Utility";
-const CPU_PRIVILEGED: &str = r"\Processor Information(*)\% Privileged Utility";
+const CPU_PRIVILEGED: &str = r"\Processor Information(_Total)\% Privileged Utility";
 const DISK_READ: &str = r"\PhysicalDisk(_Total)\Disk Read Bytes/sec";
 const DISK_WRITE: &str = r"\PhysicalDisk(_Total)\Disk Write Bytes/sec";
 const VRAM: &str = r"\GPU Adapter Memory(*)\Dedicated Usage";
@@ -172,8 +172,8 @@ impl Sampler {
         if let Some(query) = self.cpu.as_mut() {
             if query.collect() {
                 if let Some(utility) = query.read(CPU_UTILITY) {
-                    let privileged = query.read(CPU_PRIVILEGED);
-                    if let Some(reading) = cpu::reading(&utility, privileged.as_ref(), &self.topology) {
+                    let privileged = query.read_single(CPU_PRIVILEGED);
+                    if let Some(reading) = cpu::reading_with_kernel_total(&utility, privileged, &self.topology) {
                         return Some(reading);
                     }
                 }
@@ -421,4 +421,21 @@ fn file_description(path: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// 실제 Windows 성능 카운터가 있는 환경에서만 실행한다.
+#[test]
+#[ignore]
+fn scalar_counters_match_wildcard_totals() {
+    const ALL_KERNEL: &str = r"\Processor Information(*)\% Privileged Utility";
+    let mut query = Query::open(&[CPU_PRIVILEGED, ALL_KERNEL, DISK_READ, DISK_WRITE]).unwrap();
+    assert!(query.collect());
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(query.collect());
+    let total = query.read(ALL_KERNEL).unwrap()["_Total"];
+    let single = query.read_single(CPU_PRIVILEGED).unwrap();
+    assert!((total - single).abs() < 0.01, "{total} != {single}");
+    for path in [DISK_READ, DISK_WRITE] {
+        assert!(query.read_single(path).unwrap().is_finite());
+    }
 }

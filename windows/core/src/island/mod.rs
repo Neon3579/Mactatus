@@ -2,6 +2,7 @@
 
 pub mod bluetooth;
 pub mod clipboard;
+pub mod clipboard_list;
 pub mod downloads;
 pub mod layout;
 pub mod media;

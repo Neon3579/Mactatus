@@ -484,6 +484,8 @@ impl Island {
 
     /// 사용량·측정값이 바뀜: 크기를 다시 재고, 보이는 내용이 바뀌었으면 다시 그린다.
     pub fn data_changed(&mut self, gfx: &Gfx, data: &IslandData) {
+        // 다시 나타날 때 최신 데이터로 크기를 재고 한 번에 그린다.
+        if self.hidden { return; }
         // 설정에서 보고 있던 기능을 끔: 첫 탭으로
         if let Some(tab) = self.view.selected
             && !data.modules.has(tab)
@@ -1058,9 +1060,9 @@ impl Island {
         let pixel_width = (shape_width * scale).ceil() as i32;
         let pixel_height = (shape_height * scale).ceil() as i32;
         if self.surface.as_ref().is_none_or(|surface| surface.width < pixel_width || surface.height < pixel_height) {
-            // 최대 탭 크기 대신 이번 목표 크기에 용수철 여유분만 더한다.
+            // 감쇠비 0.82의 첫 반동(약 1.1%)에 맞춰 여유를 둔다. 더 커지면 실제 크기로 다시 만든다.
             let (width, height) = if self.animating {
-                ((self.width.target * 1.1 * scale).ceil() as i32, (self.height.target * 1.1 * scale).ceil() as i32)
+                ((self.width.target * 1.02 * scale).ceil() as i32, (self.height.target * 1.02 * scale).ceil() as i32)
             } else {
                 (pixel_width, pixel_height)
             };
@@ -1406,10 +1408,12 @@ impl Island {
             return;
         }
         if full {
+            self.hidden = true;
             self.collapse(gfx, data, false);
             self.kill_timer(TIMER_HOVER);
             self.kill_timer(TIMER_LEAVE);
-            self.hidden = true;
+            self.surface = None;
+            self.blur.reset();
             self.clear_flash();
             self.sink();
             unsafe {
@@ -1418,9 +1422,8 @@ impl Island {
         } else {
             self.hidden = false;
             self.measure(gfx, data);
-            self.animate_to(gfx, data, false);
             self.painted_key = None;
-            self.render(gfx, data);
+            self.animate_to(gfx, data, false);
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             }

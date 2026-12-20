@@ -62,6 +62,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
             if let Some(network) = &snapshot.network {
                 let title_font = Font::semibold(14.0);
                 let height = ui.line_height(title_font);
+                if ui.is_measuring() { return cy + height + 2.0 - y; }
                 let title = ui.text_width("네트워크", title_font);
                 ui.text("네트워크", Rect::new(x, cy, title + 1.0, height), title_font, palette.text, Align::Start);
                 let mut ax = x + title + 10.0;
@@ -99,7 +100,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
 
     // 왼쪽 CPU 카드
     let process_limit = usize::try_from(data.settings.process_count).unwrap_or(0).min(MAX_PROCESSES);
-    let processes: Vec<&ProcessReading> = snapshot.processes.iter().take(process_limit).collect();
+    let processes = &snapshot.processes[..process_limit.min(snapshot.processes.len())];
     let cpu_body = |ui: &mut Ui, x: f32, y: f32, w: f32| {
         let detail = format!("사용자 {} · 시스템 {}", format::percent(cpu.user), format::percent(cpu.system));
         let mut cy = y + header(ui, "CPU", Some(&detail), &format::percent(cpu.total), x, y, w);
@@ -112,7 +113,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
         }
         if !processes.is_empty() {
             cy += 6.0;
-            for process in &processes {
+            for process in processes {
                 cy += process_row(ui, process, x, cy, w);
             }
         }
@@ -120,8 +121,10 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     };
     let cpu_height = cpu_body(&mut ui.measurer(), 0.0, 0.0, column - CARD_PADDING * 2.0) + CARD_PADDING * 2.0;
     let row_height = cpu_height.max(right_y - y);
-    ui.card(Rect::new(x, y, column, row_height));
-    cpu_body(ui, x + CARD_PADDING, y + CARD_PADDING, column - CARD_PADDING * 2.0);
+    if !ui.is_measuring() {
+        ui.card(Rect::new(x, y, column, row_height));
+        cpu_body(ui, x + CARD_PADDING, y + CARD_PADDING, column - CARD_PADDING * 2.0);
+    }
 
     // 작업 관리자 열기
     let label = "작업 관리자 열기";
@@ -136,8 +139,10 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
 fn card(ui: &mut Ui, x: f32, y: f32, width: f32, body: impl Fn(&mut Ui, f32, f32, f32) -> f32) -> f32 {
     let inner = width - CARD_PADDING * 2.0;
     let height = body(&mut ui.measurer(), 0.0, 0.0, inner) + CARD_PADDING * 2.0;
-    ui.card(Rect::new(x, y, width, height));
-    body(ui, x + CARD_PADDING, y + CARD_PADDING, inner);
+    if !ui.is_measuring() {
+        ui.card(Rect::new(x, y, width, height));
+        body(ui, x + CARD_PADDING, y + CARD_PADDING, inner);
+    }
     height + CARD_SPACING
 }
 
@@ -146,6 +151,7 @@ fn header(ui: &Ui, title: &str, detail: Option<&str>, value: &str, x: f32, y: f3
     let palette = ui.palette;
     let title_font = Font::semibold(14.0);
     let height = ui.line_height(title_font);
+    if ui.is_measuring() { return height; }
     let value_width = ui.text_width(value, number_font(14.0));
     ui.text(value, Rect::new(x + width - value_width - 1.0, y, value_width + 1.0, height), number_font(14.0), palette.text, Align::End);
     let title_width = ui.text_width(title, title_font);
@@ -172,6 +178,7 @@ fn process_row(ui: &mut Ui, process: &ProcessReading, x: f32, y: f32, width: f32
     let palette = *ui.palette;
     let font = Font::text(12.0);
     let height = ui.line_height(font).max(16.0);
+    if ui.is_measuring() { return height + 4.0; }
     let top = y + 2.0;
     ui.glyph(GLYPH_APP, Rect::new(x, top, 16.0, height), 14.0, palette.secondary);
     let value = format!("{}%", fixed(process.cpu_percent, 1));

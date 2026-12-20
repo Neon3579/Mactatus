@@ -39,6 +39,15 @@ pub fn reading(
     privileged: Option<&HashMap<String, f64>>,
     topology: &HashMap<ProcessorId, CoreTopology>,
 ) -> Option<CpuReading> {
+    reading_with_kernel_total(utility, privileged.and_then(|values| values.get("_Total")).copied(), topology)
+}
+
+/// 시스템 비율은 전체 값 하나만 필요하므로 코어별 커널 카운터를 수집하지 않아도 된다.
+pub fn reading_with_kernel_total(
+    utility: &HashMap<String, f64>,
+    kernel_percent: Option<f64>,
+    topology: &HashMap<ProcessorId, CoreTopology>,
+) -> Option<CpuReading> {
     let mut parsed: Vec<(ProcessorId, f64)> =
         utility.iter().filter_map(|(instance, value)| Some((parse_instance(instance)?, *value))).collect();
     parsed.sort_by_key(|(id, _)| *id);
@@ -59,7 +68,7 @@ pub fn reading(
         return None;
     }
     let total = fraction(total_percent);
-    let system = privileged.and_then(|values| values.get("_Total")).map_or(0.0, |kernel| fraction(*kernel).min(total));
+    let system = kernel_percent.map_or(0.0, |kernel| fraction(kernel).min(total));
     Some(CpuReading { total, user: total - system, system, cores })
 }
 

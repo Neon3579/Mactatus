@@ -22,8 +22,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyIcon, DestroyWindow, GetClientRect, GetCursorPos, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IsIconic, LoadCursorW, MINMAXINFO,
-    RegisterClassExW, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
+    CreateWindowExW, DestroyIcon, DestroyWindow, GetClientRect, GetCursorPos, HICON, ICON_BIG, ICON_SMALL, IDC_ARROW, IsIconic, IsWindowVisible, LoadCursorW, MINMAXINFO,
+    RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
     WINDOW_EX_STYLE, WM_CHAR, WM_DESTROY, WM_DPICHANGED, WM_DWMCOLORIZATIONCOLORCHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KILLFOCUS,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE, WM_SYSCHAR,
     WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_THEMECHANGED, WNDCLASSEXW, WNDPROC, WS_OVERLAPPEDWINDOW,
@@ -342,10 +342,7 @@ impl SettingsWindow {
         window.apply_frame_colors();
         window.set_icons(gfx);
         window.layout(gfx);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
-            let _ = SetForegroundWindow(hwnd);
-        }
+        window.bring_to_front();
         window.read_client_size(gfx);
         Some(window)
     }
@@ -364,9 +361,18 @@ impl SettingsWindow {
         if let Some(page) = page {
             self.show_page(gfx, source, Page::ALL.iter().position(|candidate| *candidate == page).unwrap_or(0));
         }
+        self.bring_to_front();
+    }
+
+    fn bring_to_front(&self) {
         unsafe {
             if IsIconic(self.hwnd).as_bool() {
                 let _ = ShowWindow(self.hwnd, SW_RESTORE);
+            }
+            // 숨김 모드로 실행되면 첫 ShowWindow 호출에 시작 옵션이 적용될 수 있다.
+            // 새 창과 숨겨진 기존 창 모두 크기와 위치를 유지하며 명시적으로 표시한다.
+            if !IsWindowVisible(self.hwnd).as_bool() {
+                let _ = SetWindowPos(self.hwnd, HWND::default(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             }
             let _ = SetForegroundWindow(self.hwnd);
         }
@@ -1203,4 +1209,26 @@ impl Drop for SettingsWindow {
 /// "Ctrl + Alt + I"
 fn hotkey_label(hotkey: Hotkey) -> String {
     hotkey.to_string().replace('+', " + ")
+}
+
+#[test]
+#[ignore] // 실제 설정 창을 표시하므로 대화형 Windows 세션에서만 실행한다.
+fn settings_reopens_hidden_and_minimized_window() {
+    use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, SW_HIDE, SW_MINIMIZE};
+
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(hwnd, msg, w, l) }
+    }
+
+    let gfx = Gfx::new().unwrap();
+    let source = |_| Vec::new();
+    let mut window = SettingsWindow::open(&gfx, Some(proc), &source, Page::General).unwrap();
+    let hwnd = window.hwnd();
+    assert!(unsafe { IsWindowVisible(hwnd) }.as_bool());
+    for state in [SW_HIDE, SW_MINIMIZE] {
+        unsafe { let _ = ShowWindow(hwnd, state); }
+        assert!(unsafe { !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() });
+        window.focus(&gfx, &source, None);
+        assert!(unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() });
+    }
 }

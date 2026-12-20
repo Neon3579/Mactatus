@@ -371,7 +371,7 @@ pub struct IslandView {
     /// 입력기(한글 등)로 조합 중인 글자(검색 칸에 보이기만 하고 찾기에는 쓰지 않는다)
     pub composing: String,
     pub clip_filter: u8,
-    pub clip_preview: Option<String>,
+    pub clip_preview: Option<clipboard_tab::Preview>,
     /// 탭 내용 스크롤(DIP)
     pub scroll: f32,
     /// 미니 모양 폭(목표)
@@ -390,6 +390,15 @@ impl IslandView {
         IslandView { compact_width: layout::COMPACT_MIN_WIDTH as f32, expanded_height: layout::EXPANDED_MIN_HEIGHT as f32, ..Default::default() }
     }
 
+    fn clipboard_query(&self) -> clipboard_tab::Query<'_> {
+        clipboard_tab::Query {
+            search: &self.search,
+            composing: &self.composing,
+            filter: self.clip_filter,
+            preview: self.clip_preview.as_ref(),
+        }
+    }
+
     /// 미니 폭과 펼친 높이를 다시 잰다(값·탭이 바뀔 때).
     pub fn measure(&mut self, ui: &mut Ui, data: &IslandData) {
         (self.compact_width, self.compact_height) = self.flash.as_ref().and_then(Flash::card_size).unwrap_or_else(|| {
@@ -398,7 +407,7 @@ impl IslandView {
         });
         if let Some(tab) = self.selected {
             let width = EXPANDED_WIDTH as f32 - BODY_PADDING.0 - BODY_PADDING.2;
-            let height = paint_tab(ui, data, (&self.search, &self.composing, self.clip_filter, self.clip_preview.as_deref()), tab, 0.0, 0.0, width);
+            let height = paint_tab(ui, data, self.clipboard_query(), tab, 0.0, 0.0, width);
             self.content_height = BODY_PADDING.1 + height + BODY_PADDING.3;
             self.expanded_height = layout::expanded_height(f64::from(HEADER_HEIGHT + self.content_height)) as f32;
         }
@@ -665,12 +674,10 @@ impl IslandView {
         let x = area.x + BODY_PADDING.0;
         let y = viewport.y + BODY_PADDING.1 - self.scroll;
         let width = area.w - BODY_PADDING.0 - BODY_PADDING.2;
-        if interactive {
-            paint_tab(ui, data, (&self.search, &self.composing, self.clip_filter, self.clip_preview.as_deref()), tab, x, y, width);
-        } else {
+        let kept = ui.hits.len();
+        paint_tab(ui, data, self.clipboard_query(), tab, x, y, width);
+        if !interactive {
             // 접히는 중에는 누를 수 없게 자리를 남기지 않는다
-            let kept = ui.hits.len();
-            paint_tab(ui, data, (&self.search, &self.composing, self.clip_filter, self.clip_preview.as_deref()), tab, x, y, width);
             ui.hits.truncate(kept);
         }
         ui.pop_clip();
@@ -694,7 +701,7 @@ fn equalizer(ui: &Ui, x: f32, center_y: f32, color: Color) {
 }
 
 /// 탭 내용을 그리고(또는 재고) 높이를 돌려준다. `search`는 (클립보드 검색어, 조합 중인 글자).
-fn paint_tab(ui: &mut Ui, data: &IslandData, search: (&str, &str, u8, Option<&str>), tab: Tab, x: f32, y: f32, width: f32) -> f32 {
+fn paint_tab(ui: &mut Ui, data: &IslandData, search: clipboard_tab::Query<'_>, tab: Tab, x: f32, y: f32, width: f32) -> f32 {
     match tab {
         Tab::Usage => usage_tab::paint(ui, data, x, y, width),
         Tab::System => system_tab::paint(ui, data, x, y, width),

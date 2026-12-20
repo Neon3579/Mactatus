@@ -199,12 +199,13 @@ fn run(shared: &Shared, deliver: &dyn Fn(SystemSnapshot, bool)) {
                     return None;
                 }
             } else if !detailed {
-                if cadence.should_close_detail(clock.elapsed()) {
+                // 다시 열 때 기준점을 새로 잡는 시점부터 프로세스 표와 이름 캐시는 필요 없다.
+                if cadence.needs_prime(clock.elapsed()) {
                     sampler.release_process_data();
-                    if detail_open && !summary.contains(&3) {
-                        sampler.close_detail();
-                        detail_open = false;
-                    }
+                }
+                if detail_open && !summary.contains(&3) && cadence.should_close_detail(clock.elapsed()) {
+                    sampler.close_detail();
+                    detail_open = false;
                 }
                 // 가려졌던 요약이 돌아오면 첫 GPU 값에 필요한 두 표본을 바로 모은다.
                 if !detail_open && summary.contains(&3) {
