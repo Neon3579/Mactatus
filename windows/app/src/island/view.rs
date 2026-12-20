@@ -1,0 +1,780 @@
+//! 아일랜드에 보이는 것(창과 떨어진 부분이라 스냅숏도 이것으로 그린다).
+//! 미니: 일시 알림 > 다운로드 중 > 음악 재생 중 > 사용자가 고른 요약 지표.
+//! 펼침: 위쪽 탭 줄(켜 둔 기능만) + 설정 + 탭 내용(넘치면 휠로 스크롤).
+//! 내용은 목표 크기로 배치하고 모양이 자라며 드러나게 한다(맥 노치·C#판과 같은 방식).
+
+use mactatus_core::usage::ProviderId;
+use mactatus_core::island::layout::{self, COMPACT_HEIGHT, EXPANDED_WIDTH};
+use mactatus_core::metrics::{MetricsHistory, SystemSnapshot, format};
+use mactatus_core::settings::Settings;
+use mactatus_core::usage::store::UsageStore;
+
+use crate::gfx::{Align, Color, Font, Rect, Weight};
+use crate::image::Image;
+use crate::modules::Modules;
+
+use super::ui::{Hit, Interaction, Palette, Target, Ui};
+use super::{bluetooth_tab, clipboard_tab, files_tab, media_tab, notifications_tab, system_tab, usage_tab};
+
+/// 펼친 화면의 탭.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tab {
+    Usage,
+    System,
+    Notifications,
+    Media,
+    Downloads,
+    FileTray,
+    Screenshots,
+    Clipboard,
+    Bluetooth,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 8] =
+        [Tab::Usage, Tab::System, Tab::Notifications, Tab::Media, Tab::Downloads, Tab::FileTray, Tab::Clipboard, Tab::Bluetooth];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Tab::Usage => "AI 사용량",
+            Tab::System => "시스템",
+            Tab::Notifications => "알림",
+            Tab::Media => "음악",
+            Tab::Downloads => "다운로드",
+            Tab::FileTray => "파일 트레이",
+            Tab::Screenshots => "스크린샷",
+            Tab::Clipboard => "클립보드",
+            Tab::Bluetooth => "블루투스",
+        }
+    }
+
+    /// Segoe Fluent Icons(C#판과 같은 글리프)
+    pub fn glyph(self) -> char {
+        match self {
+            Tab::Usage => '\u{E9D9}',
+            Tab::System => '\u{E950}',
+            Tab::Notifications => '\u{EA8F}',
+            Tab::Media => '\u{E8D6}',
+            Tab::Downloads => '\u{E896}',
+            Tab::FileTray => '\u{E7B8}',
+            Tab::Screenshots => '\u{E9A6}',
+            Tab::Clipboard => '\u{E77F}',
+            Tab::Bluetooth => '\u{E702}',
+        }
+    }
+}
+
+/// 그릴 때 읽는 앱 상태.
+pub struct IslandData<'a> {
+    pub usage: &'a UsageStore,
+    pub settings: &'a Settings,
+    pub snapshot: Option<&'a SystemSnapshot>,
+    pub history: &'a MetricsHistory,
+    pub modules: &'a Modules,
+    /// UTC 밀리초
+    pub now: i64,
+}
+
+impl IslandData<'_> {
+    /// 펼친 화면에 보일 탭(켜 둔 기능만).
+    pub fn tabs(&self) -> Vec<Tab> {
+        Tab::ALL.into_iter().filter(|tab| self.modules.has(*tab)).collect()
+    }
+}
+
+/// 일시 알림 글리프·글자의 색.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    Primary,
+    Secondary,
+    Caution,
+    Success,
+}
+
+impl Tint {
+    pub fn color(self, palette: &Palette) -> Color {
+        match self {
+            Tint::Primary => palette.text,
+            Tint::Secondary => palette.secondary,
+            Tint::Caution => palette.caution,
+            Tint::Success => palette.success,
+        }
+    }
+}
+
+/// 일시 알림 앞의 그림.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FlashIcon {
+    Glyph(char, Tint),
+    /// 보통 글꼴의 글자(⇪)
+    Text(String, Tint),
+    /// 앱 로고·미리보기
+    Image(Image),
+    Notice { logo: Option<Image>, body: String, time: i64, count: usize },
+}
+
+/// 미니에 잠깐 보여주는 알림(한도 알림·Windows 알림·상태 알림 등).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flash {
+    pub icon: FlashIcon,
+    /// 굵은 글자(없으면 빈 글자)
+    pub title: String,
+    /// 옆의 옅은 글자
+    pub detail: Option<String>,
+    /// 막대(볼륨 0~1)
+    pub level: Option<f64>,
+    /// 누르면 펼칠 탭
+    pub tab: Option<Tab>,
+    pub duration_ms: u32,
+}
+
+impl Flash {
+    pub const GLYPH_WARNING: char = '\u{E7BA}';
+    pub const GLYPH_INFO: char = '\u{E946}';
+
+    /// 한도 알림(경고면 노란 경고, 리셋이면 정보).
+    pub fn usage(warning: bool, title: String) -> Flash {
+        let icon = if warning { FlashIcon::Glyph(Flash::GLYPH_WARNING, Tint::Caution) } else { FlashIcon::Glyph(Flash::GLYPH_INFO, Tint::Secondary) };
+        Flash { icon, title, detail: None, level: None, tab: Some(Tab::Usage), duration_ms: 6_000 }
+    }
+
+    pub fn combine(&mut self, previous: &Flash) {
+        if let FlashIcon::Notice { count, .. } = &mut self.icon
+            && let FlashIcon::Notice { count: prior, .. } = &previous.icon
+            && self.detail == previous.detail
+        {
+            *count = count.saturating_add(*prior);
+        }
+    }
+
+    pub fn hide_preview(&mut self) {
+        if let FlashIcon::Notice { body, .. } = &mut self.icon {
+            body.clear();
+            self.title.clear();
+        }
+    }
+
+    fn card_size(&self) -> Option<(f32, f32)> {
+        match &self.icon {
+            FlashIcon::Notice { body, .. } if !body.is_empty() => Some((412.0, 128.0)),
+            _ if self.tab.is_some() => Some((380.0, 76.0)),
+            _ => None,
+        }
+    }
+
+    /// 그림 자리 폭(미리보기 그림은 가로로 길다).
+    fn icon_width(&self) -> f32 {
+        match &self.icon {
+            FlashIcon::Image(image) if image.width > image.height + image.height / 4 => 36.0,
+            FlashIcon::Image(_) => 20.0,
+            _ => 16.0,
+        }
+    }
+}
+
+// 크기(DIP, C#판 IslandStyle·IslandSurface와 같음)
+const COMPACT_PADDING: f32 = 14.0;
+const RING_SIZE: f32 = 16.0;
+const RING_GAP: f32 = 6.0;
+const PART_GAP: f32 = 14.0;
+const VALUE_MIN_WIDTH: f32 = 36.0;
+const FLASH_TITLE_MAX: f32 = 220.0;
+const FLASH_DETAIL_MAX: f32 = 140.0;
+const LEVEL_WIDTH: f32 = 72.0;
+const COMPACT_NAME_MAX: f32 = 200.0;
+const ART_SIZE: f32 = 22.0;
+const TAB_WIDTH: f32 = 40.0;
+const TAB_HEIGHT: f32 = 32.0;
+/// 탭 줄(위 8 + 탭 32 + 아래 4)
+const HEADER_HEIGHT: f32 = 44.0;
+/// 탭 내용 여백(왼쪽·위·오른쪽·아래)
+const BODY_PADDING: (f32, f32, f32, f32) = (16.0, 4.0, 16.0, 16.0);
+const RADIUS_EXPANDED: f32 = layout::EXPANDED_RADIUS as f32;
+const GLYPH_SETTINGS: char = '\u{E713}';
+const GLYPH_DOWNLOAD: char = '\u{E896}';
+
+/// 미니에 보일 것(우선순위: 일시 알림 > 다운로드 중 > 음악 재생 중 > 기본 상태).
+enum Compact<'a> {
+    Flash(&'a Flash),
+    Download { name: String, rate: String },
+    Media { art: Option<&'a Image>, title: &'a str },
+    Overview(Overview),
+}
+
+impl<'a> Compact<'a> {
+    fn of(flash: Option<&'a Flash>, data: &'a IslandData) -> Compact<'a> {
+        if let Some(flash) = flash {
+            return Compact::Flash(flash);
+        }
+        if let Some((name, rate)) = data.modules.download_summary() {
+            return Compact::Download { name, rate };
+        }
+        if !data.settings.island_slots.contains(&13)
+            && let Some(media) = data.modules.media.as_ref().filter(|media| media.is_playing())
+            && let Some(playing) = &media.playing
+        {
+            return Compact::Media { art: media.art.as_ref(), title: &playing.title };
+        }
+        Compact::Overview(Overview::from(data))
+    }
+
+    fn tab(&self) -> Tab {
+        match self {
+            Compact::Flash(flash) => flash.tab.unwrap_or(Tab::System),
+            Compact::Download { .. } => Tab::Downloads,
+            Compact::Media { .. } => Tab::Media,
+            Compact::Overview(overview) => overview.parts.first().map_or(Tab::System, |part| part.2),
+        }
+    }
+
+    fn key(&self) -> String {
+        match self {
+            Compact::Flash(_) => "flash".to_owned(),
+            Compact::Download { name, rate } => format!("download|{name}|{rate}"),
+            Compact::Media { art, title } => format!("media|{title}|{:?}", art.map(|art| art.id)),
+            Compact::Overview(overview) => format!("overview|{overview:?}"),
+        }
+    }
+
+    fn content_width(&self, ui: &Ui) -> f32 {
+        match self {
+            Compact::Flash(flash) => {
+                let mut width = flash.icon_width();
+                if !flash.title.is_empty() {
+                    width += 8.0 + ui.text_width(&flash.title, value_font()).min(FLASH_TITLE_MAX);
+                }
+                if flash.level.is_some() {
+                    width += 10.0 + LEVEL_WIDTH;
+                }
+                if let Some(detail) = &flash.detail {
+                    width += 8.0 + ui.text_width(detail, detail_font()).min(FLASH_DETAIL_MAX);
+                }
+                width
+            }
+            Compact::Download { name, rate } => {
+                16.0 + 8.0 + ui.text_width(name, value_font()).min(COMPACT_NAME_MAX) + 10.0 + ui.text_width(rate, detail_font())
+            }
+            Compact::Media { title, .. } => ART_SIZE + 8.0 + ui.text_width(title, value_font()).min(COMPACT_NAME_MAX) + 10.0 + 14.0,
+            Compact::Overview(overview) => overview.width(ui),
+        }
+    }
+}
+
+#[derive(Debug)]
+enum SummaryValue {
+    Ratio(Option<f64>),
+    Text(String),
+}
+
+impl SummaryValue {
+    fn calendar(id: i32, local: &mactatus_core::time::Civil) -> Self {
+        Self::Text(if id == 8 {
+            format!("{:02}:{:02}", local.hour, local.minute)
+        } else {
+            format!("{:02}/{:02}", local.month, local.day)
+        })
+    }
+
+    fn width(&self, ui: &Ui) -> f32 {
+        match self {
+            Self::Ratio(_) => VALUE_MIN_WIDTH,
+            Self::Text(text) => ui.text_width(text, value_font()).clamp(VALUE_MIN_WIDTH, 74.0) + 2.0,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Overview {
+    parts: Vec<(&'static str, SummaryValue, Tab)>,
+    rings: bool,
+    colors: bool,
+}
+
+impl Overview {
+    fn from(data: &IslandData) -> Overview {
+        let mut parts = Vec::new();
+        let mut local = None;
+        for slot in data.settings.island_slots {
+            if matches!(slot, 8 | 9) {
+                let civil = local.get_or_insert_with(|| {
+                    use mactatus_core::time::{Civil, to_local};
+                    Civil::from_ms(to_local(&crate::zones::LocalZone::current(), data.now))
+                });
+                parts.push((mactatus_core::settings::SUMMARY_LABELS[slot as usize], SummaryValue::calendar(slot, civil), Tab::System));
+                continue;
+            }
+            if matches!(slot, 10 | 12 | 13) {
+                let (label, value, tab) = match slot {
+                    10 => ("VRAM", data.snapshot.and_then(|s| s.vram).map(format::storage), Tab::System),
+                    12 => ("↓↑", data.snapshot.and_then(|s| s.network.as_ref())
+                        .map(|n| format::bit_rate(n.down_rate + n.up_rate)), Tab::System),
+                    _ => ("음악", data.modules.media.as_ref().and_then(|m| m.playing.as_ref())
+                        .map(|track| track.title.chars().take(64).collect::<String>()).filter(|s| !s.is_empty()), Tab::Media),
+                };
+                parts.push((label, SummaryValue::Text(value.unwrap_or_else(|| "—".to_owned())), tab));
+                continue;
+            }
+            let (value, tab) = match slot {
+                1 => (data.snapshot.and_then(|s| s.cpu.as_ref()).map(|c| c.total), Tab::System),
+                2 => (data.snapshot.and_then(|s| s.memory.as_ref()).map(|m| m.used_fraction()), Tab::System),
+                3 => (data.snapshot.and_then(|s| s.gpu), Tab::System),
+                4..=6 => {
+                    let provider = ProviderId::ALL[(slot - 4) as usize];
+                    let value = data.usage.headline(|id| id == provider && data.settings.is_enabled(id))
+                        .map(|(_, window)| window.used_percent / 100.0);
+                    (value, Tab::Usage)
+                }
+                11 => (data.snapshot.and_then(|s| s.disk.as_ref()).map(|d| d.used_fraction()), Tab::System),
+                7 => (data.snapshot.and_then(|s| s.battery.as_ref()).map(|b| f64::from(b.percent) / 100.0), Tab::System),
+                _ => continue,
+            };
+            let name = mactatus_core::settings::SUMMARY_LABELS[slot as usize];
+            parts.push((name, SummaryValue::Ratio(value.filter(|v| v.is_finite()).map(|v| (v * 100.0).round() / 100.0)), tab));
+        }
+        Overview { parts, rings: data.settings.island_rings, colors: data.settings.island_colors }
+    }
+
+    fn fixed_width(&self, ui: &Ui) -> f32 {
+        self.parts.iter().map(|(_, value, _)| {
+            let ring = self.rings && matches!(value, SummaryValue::Ratio(_));
+            5.0 + value.width(ui) + if ring { RING_SIZE + RING_GAP } else { 0.0 }
+        }).sum::<f32>() + PART_GAP * self.parts.len().saturating_sub(1) as f32
+    }
+
+    fn width(&self, ui: &Ui) -> f32 {
+        let labels: f32 = self.parts.iter().map(|p| ui.text_width(p.0, label_font())).sum();
+        (labels + self.fixed_width(ui)).min(layout::COMPACT_MAX_WIDTH as f32 - COMPACT_PADDING * 2.0)
+    }
+}
+
+fn value_font() -> Font {
+    Font::semibold(13.0)
+}
+
+fn label_font() -> Font {
+    Font::semibold(12.0)
+}
+
+fn detail_font() -> Font {
+    Font::text(12.0)
+}
+
+#[derive(Default)]
+pub struct IslandView {
+    pub expanded: bool,
+    /// 보이는(또는 마지막으로 보인) 탭. 접히는 동안에도 사라질 때까지 그린다
+    pub selected: Option<Tab>,
+    pub interaction: Interaction,
+    pub flash: Option<Flash>,
+    /// 클립보드 검색어
+    pub search: String,
+    /// 입력기(한글 등)로 조합 중인 글자(검색 칸에 보이기만 하고 찾기에는 쓰지 않는다)
+    pub composing: String,
+    pub clip_filter: u8,
+    pub clip_preview: Option<String>,
+    /// 탭 내용 스크롤(DIP)
+    pub scroll: f32,
+    /// 미니 모양 폭(목표)
+    pub compact_width: f32,
+    pub compact_height: f32,
+    /// 펼친 모양 높이(목표)
+    pub expanded_height: f32,
+    /// 탭 내용 전체 높이(여백 포함)
+    content_height: f32,
+    /// 마지막으로 그린 누를 수 있는 곳
+    pub hits: Vec<Hit>,
+}
+
+impl IslandView {
+    pub fn new() -> IslandView {
+        IslandView { compact_width: layout::COMPACT_MIN_WIDTH as f32, expanded_height: layout::EXPANDED_MIN_HEIGHT as f32, ..Default::default() }
+    }
+
+    /// 미니 폭과 펼친 높이를 다시 잰다(값·탭이 바뀔 때).
+    pub fn measure(&mut self, ui: &mut Ui, data: &IslandData) {
+        (self.compact_width, self.compact_height) = self.flash.as_ref().and_then(Flash::card_size).unwrap_or_else(|| {
+            let content = Compact::of(self.flash.as_ref(), data).content_width(ui);
+            (layout::compact_width(f64::from(content + COMPACT_PADDING * 2.0)) as f32, COMPACT_HEIGHT as f32)
+        });
+        if let Some(tab) = self.selected {
+            let width = EXPANDED_WIDTH as f32 - BODY_PADDING.0 - BODY_PADDING.2;
+            let height = paint_tab(ui, data, (&self.search, &self.composing, self.clip_filter, self.clip_preview.as_deref()), tab, 0.0, 0.0, width);
+            self.content_height = BODY_PADDING.1 + height + BODY_PADDING.3;
+            self.expanded_height = layout::expanded_height(f64::from(HEADER_HEIGHT + self.content_height)) as f32;
+        }
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll());
+    }
+
+    pub fn max_scroll(&self) -> f32 {
+        (self.content_height - (self.expanded_height - HEADER_HEIGHT)).max(0.0)
+    }
+
+    /// 휠로 스크롤한다. 움직였으면 true.
+    pub fn scroll_by(&mut self, delta: f32) -> bool {
+        let next = (self.scroll + delta).clamp(0.0, self.max_scroll());
+        let moved = (next - self.scroll).abs() > 0.1;
+        self.scroll = next;
+        moved
+    }
+
+    pub fn preview_tab(&self, data: &IslandData) -> Tab {
+        Compact::of(self.flash.as_ref(), data).tab()
+    }
+
+    /// 미니 내용이 바뀌었는지 볼 때 쓰는 글자(같으면 다시 그리지 않는다).
+    pub fn compact_key(&self, data: &IslandData) -> String {
+        Compact::of(self.flash.as_ref(), data).key()
+    }
+
+    fn paint_surface(ui: &Ui, settings: &Settings, shape: Rect) {
+        let palette = *ui.palette;
+        let radius = (shape.h / 2.0).min(RADIUS_EXPANDED).max(0.0);
+        ui.fill_rounded(shape, radius, palette.fill);
+        if settings.island_theme == 1 && !palette.high_contrast {
+            ui.glass_rim(shape, radius);
+        } else {
+            ui.stroke_rounded(shape, radius, palette.stroke, 1.0);
+        }
+    }
+
+    /// 설정 창에서 실제 요약과 같은 측정·그리기 경로로 예시 값을 표시한다.
+    pub fn preview(canvas: &crate::gfx::Canvas, settings: &Settings, bounds: Rect) {
+        let palette = Palette::current().styled(settings);
+        let interaction = Interaction::default();
+        let mut ui = Ui::drawing(canvas, &palette, &interaction);
+        let values = [0.28, 0.74, 0.39, 0.91];
+        let parts = settings.island_slots.into_iter().filter(|&id| id > 0)
+            .zip(values).filter_map(|(id, value)| {
+                let label = *mactatus_core::settings::SUMMARY_LABELS.get(id as usize)?;
+                let label = if id == 12 { "↓↑" } else { label };
+                let value = match id {
+                    10 => SummaryValue::Text("3.2 GB".into()),
+                    12 => SummaryValue::Text("12 Mbps".into()),
+                    13 => SummaryValue::Text("Midnight".into()),
+                    8 => SummaryValue::Text("14:35".into()),
+                    9 => SummaryValue::Text("12/20".into()),
+                    _ => SummaryValue::Ratio(Some(value)),
+                };
+                Some((label, value, Tab::System))
+            }).collect();
+        let compact = Compact::Overview(Overview { parts, rings: settings.island_rings, colors: settings.island_colors });
+        let width = layout::compact_width(f64::from(compact.content_width(&ui) + COMPACT_PADDING * 2.0)) as f32;
+        let height = COMPACT_HEIGHT as f32;
+        let rect = Rect::new(bounds.center_x() - width / 2.0, bounds.center_y() - height / 2.0, width, height);
+        ui.push_clip(bounds);
+        Self::paint_surface(&ui, settings, rect);
+        Self::paint_compact(&mut ui, compact, 0, rect, false);
+        ui.pop_clip();
+    }
+
+    /// 모양과 내용을 그린다. reveal은 0(미니)~1(펼침).
+    pub fn paint(&self, ui: &mut Ui, data: &IslandData, shape: Rect, reveal: f32) {
+        Self::paint_surface(ui, data.settings, shape);
+        ui.push_clip(shape);
+
+        // 미니(펼치기 시작하면 빨리 사라지고, 접힐 때는 거의 다 접힌 뒤 나타난다)
+        let compact_alpha = (1.0 - reveal * 3.0).clamp(0.0, 1.0);
+        if compact_alpha > 0.0 {
+            ui.set_opacity(compact_alpha);
+            let rect = Rect::new(shape.center_x() - self.compact_width / 2.0, shape.y, self.compact_width, self.compact_height);
+            Self::paint_compact(ui, Compact::of(self.flash.as_ref(), data), data.now, rect, !self.expanded);
+        }
+
+        // 펼친 내용
+        let t = ((reveal - 0.4) / 0.6).clamp(0.0, 1.0);
+        let expanded_alpha = t * t * (3.0 - 2.0 * t);
+        if expanded_alpha > 0.0
+            && let Some(tab) = self.selected
+        {
+            ui.set_opacity(expanded_alpha);
+            let slide = 8.0 * (1.0 - t).powi(3);
+            let origin = Rect::new(shape.center_x() - EXPANDED_WIDTH as f32 / 2.0, shape.y - slide, EXPANDED_WIDTH as f32, self.expanded_height);
+            self.paint_expanded(ui, data, tab, origin);
+        }
+        ui.set_opacity(1.0);
+        ui.pop_clip();
+    }
+
+    fn paint_compact(ui: &mut Ui, compact: Compact, now: i64, rect: Rect, interactive: bool) {
+        let palette = *ui.palette;
+        let content = compact.content_width(ui);
+        let mut x = rect.center_x() - content / 2.0;
+        let center_y = rect.center_y();
+        let line = Rect::new(0.0, rect.y, 0.0, rect.h);
+
+        match &compact {
+            Compact::Flash(flash) => {
+                if let Some(tab) = flash.tab {
+                    let icon = Rect::new(rect.x + 18.0, rect.y + 20.0, 36.0, 36.0);
+                    let mut when = "방금".to_owned();
+                    let mut body = "";
+                    match &flash.icon {
+                        FlashIcon::Glyph(glyph, tint) => ui.glyph(*glyph, icon, 23.0, tint.color(&palette)),
+                        FlashIcon::Text(text, tint) => ui.text(text, icon, Font::semibold(16.0), tint.color(&palette), Align::Center),
+                        FlashIcon::Image(image) => ui.image(image, icon, 7.0),
+                        FlashIcon::Notice { logo, body: text, time, count } => {
+                            when = if *count > 1 { format!("{count}개") } else { ago(*time, now) };
+                            body = text.as_str();
+                            if let Some(image) = logo {
+                                ui.image(image, icon, 7.0);
+                            } else {
+                                ui.glyph(tab.glyph(), icon, 21.0, palette.secondary);
+                            }
+                        }
+                    }
+                    let left = icon.right() + 12.0;
+                    let width = rect.right() - left - 20.0;
+                    let source = flash.detail.as_deref().filter(|s| !s.is_empty()).unwrap_or(tab.title());
+                    let (label, title) = if flash.title.is_empty() { (tab.title(), source) } else { (source, flash.title.as_str()) };
+                    ui.text(label, Rect::new(left, rect.y + 13.0, width - 74.0, 19.0), detail_font(), palette.secondary, Align::Start);
+                    ui.text(&when, Rect::new(left + width - 72.0, rect.y + 13.0, 72.0, 19.0), detail_font(), palette.tertiary, Align::End);
+                    ui.text(title, Rect::new(left, rect.y + 34.0, width, 23.0), Font::semibold(15.0), palette.text, Align::Start);
+                    if !body.is_empty() {
+                        let font = Font::text(13.0);
+                        let h = (ui.line_height(font) * 3.0 + 1.0).min(rect.h - 69.0);
+                        ui.limited_text(body, Rect::new(left, rect.y + 60.0, width, h), font, palette.secondary);
+                    }
+                    if interactive { ui.hit(rect, Target::Compact(tab), "알림 닫기", false); }
+                    return;
+                }
+                let icon_width = flash.icon_width();
+                let icon_rect = Rect::new(x, rect.y, icon_width, rect.h);
+                match &flash.icon {
+                    FlashIcon::Notice { .. } => return,
+                    FlashIcon::Glyph(glyph, tint) => ui.glyph(*glyph, icon_rect, 16.0, tint.color(&palette)),
+                    FlashIcon::Text(text, tint) => ui.text(text, icon_rect, Font::semibold(15.0), tint.color(&palette), Align::Center),
+                    FlashIcon::Image(image) => {
+                        let height = if icon_width > 20.0 { 22.0 } else { 20.0 };
+                        ui.image(image, Rect::new(x, center_y - height / 2.0, icon_width, height), if icon_width > 20.0 { 3.0 } else { 4.0 });
+                    }
+                }
+                x += icon_width;
+                if !flash.title.is_empty() {
+                    x += 8.0;
+                    let width = ui.text_width(&flash.title, value_font()).min(FLASH_TITLE_MAX);
+                    ui.text(&flash.title, Rect { x, w: width + 1.0, ..line }, value_font(), palette.text, Align::Start);
+                    x += width;
+                }
+                if let Some(level) = flash.level {
+                    x += 10.0;
+                    ui.fraction_bar(Rect::new(x, center_y - 2.0, LEVEL_WIDTH, 4.0), level, palette.text);
+                    x += LEVEL_WIDTH;
+                }
+                if let Some(detail) = &flash.detail {
+                    x += 8.0;
+                    let width = ui.text_width(detail, detail_font()).min(FLASH_DETAIL_MAX);
+                    ui.text(detail, Rect { x, w: width + 1.0, ..line }, detail_font(), palette.secondary, Align::Start);
+                }
+                if interactive {
+                    let name = [flash.title.as_str(), flash.detail.as_deref().unwrap_or("")].join(" ");
+                    ui.hit(rect, Target::Compact(compact.tab()), name.trim(), false);
+                }
+            }
+            Compact::Download { name, rate } => {
+                ui.glyph(GLYPH_DOWNLOAD, Rect::new(x, rect.y, 16.0, rect.h), 14.0, palette.text);
+                x += 16.0 + 8.0;
+                let width = ui.text_width(name, value_font()).min(COMPACT_NAME_MAX);
+                ui.text(name, Rect { x, w: width + 1.0, ..line }, value_font(), palette.text, Align::Start);
+                x += width + 10.0;
+                ui.text(rate, Rect { x, w: ui.text_width(rate, detail_font()) + 1.0, ..line }, detail_font(), palette.secondary, Align::Start);
+                if interactive {
+                    ui.hit(rect, Target::Compact(Tab::Downloads), &format!("다운로드 중: {name}, {rate}"), false);
+                }
+            }
+            Compact::Media { art, title } => {
+                let art_rect = Rect::new(x, center_y - ART_SIZE / 2.0, ART_SIZE, ART_SIZE);
+                match art {
+                    Some(art) => ui.image(art, art_rect, 4.0),
+                    None => {
+                        ui.fill_rounded(art_rect, 4.0, palette.track);
+                        ui.glyph(Tab::Media.glyph(), art_rect, 12.0, palette.secondary);
+                    }
+                }
+                x += ART_SIZE + 8.0;
+                let width = ui.text_width(title, value_font()).min(COMPACT_NAME_MAX);
+                ui.text(title, Rect { x, w: width + 1.0, ..line }, value_font(), palette.text, Align::Start);
+                x += width + 10.0;
+                equalizer(ui, x, center_y, palette.success);
+                if interactive {
+                    ui.hit(rect, Target::Compact(Tab::Media), &format!("재생 중: {title}"), false);
+                }
+            }
+            Compact::Overview(overview) => {
+                let count = overview.parts.len();
+                let label_space = (content - overview.fixed_width(ui)).max(0.0);
+                let labels = overview.parts.iter().map(|p| ui.text_width(p.0, label_font())).sum::<f32>().max(1.0);
+                for (index, &(name, ref part, tab)) in overview.parts.iter().enumerate() {
+                    let left = if index == 0 { rect.x } else { x - PART_GAP / 2.0 };
+                    let (value, text) = match part {
+                        SummaryValue::Ratio(v) => (*v, v.map_or_else(|| "—".into(), format::percent)),
+                        SummaryValue::Text(text) => (None, text.clone()),
+                    };
+                    let fraction = value.unwrap_or_default();
+                    let severity = if name == "배터리" { 1.0 - fraction } else { fraction };
+                    let color = if !overview.colors || value.is_none() || severity < 0.7 {
+                        palette.text
+                    } else if severity >= 0.95 { palette.critical }
+                    else if severity >= 0.85 && !palette.high_contrast {
+                        palette.warning
+                    } else { palette.caution };
+                    if overview.rings && matches!(part, SummaryValue::Ratio(_)) {
+                        ui.ring(x + RING_SIZE / 2.0, center_y, RING_SIZE, fraction, color);
+                        x += RING_SIZE + RING_GAP;
+                    }
+                    let label = ui.text_width(name, label_font()) * (label_space / labels).min(1.0);
+                    ui.text(name, Rect { x, w: label + 1.0, ..line }, label_font(), palette.secondary, Align::Start);
+                    x += label + 5.0;
+                    let width = part.width(ui);
+                    ui.text(&text, Rect { x, w: width, ..line }, value_font(), color, Align::End);
+                    x += width + PART_GAP;
+                    if interactive {
+                        let right = if index + 1 == count { rect.right() } else { x - PART_GAP / 2.0 };
+                        ui.hit(Rect::new(left, rect.y, right - left, rect.h), Target::Compact(tab), &format!("{name} {text}"), false);
+                    }
+                }
+            }
+        }
+    }
+
+    fn paint_expanded(&self, ui: &mut Ui, data: &IslandData, tab: Tab, area: Rect) {
+        let palette = *ui.palette;
+        let interactive = self.expanded;
+        // 탭 줄(켜 둔 기능만) + 오른쪽 끝 설정
+        for (index, each) in data.tabs().into_iter().enumerate() {
+            let rect = Rect::new(area.x + 12.0 + index as f32 * TAB_WIDTH, area.y + 8.0, TAB_WIDTH, TAB_HEIGHT);
+            if interactive {
+                ui.subtle_button(rect, Target::Tab(each), each.title(), each == tab);
+            } else if each == tab {
+                ui.fill_rounded(rect, 6.0, palette.hover);
+            }
+            if each == tab {
+                ui.fill_rounded(Rect::new(rect.x + 12.0, rect.bottom() - 2.0, 16.0, 2.0), 1.0, palette.focus);
+            }
+            let color = if each == tab { palette.text } else { palette.secondary };
+            ui.glyph(each.glyph(), rect, 16.0, color);
+        }
+        let settings = Rect::new(area.right() - 12.0 - TAB_WIDTH, area.y + 8.0, TAB_WIDTH, TAB_HEIGHT);
+        if interactive {
+            ui.subtle_button(settings, Target::Settings, "설정", false);
+        }
+        ui.glyph(GLYPH_SETTINGS, settings, 16.0, palette.secondary);
+
+        // 탭 내용(넘치면 스크롤)
+        let viewport = Rect::new(area.x, area.y + HEADER_HEIGHT, area.w, (area.h - HEADER_HEIGHT).max(0.0));
+        ui.push_clip(viewport);
+        let x = area.x + BODY_PADDING.0;
+        let y = viewport.y + BODY_PADDING.1 - self.scroll;
+        let width = area.w - BODY_PADDING.0 - BODY_PADDING.2;
+        if interactive {
+            paint_tab(ui, data, (&self.search, &self.composing, self.clip_filter, self.clip_preview.as_deref()), tab, x, y, width);
+        } else {
+            // 접히는 중에는 누를 수 없게 자리를 남기지 않는다
+            let kept = ui.hits.len();
+            paint_tab(ui, data, (&self.search, &self.composing, self.clip_filter, self.clip_preview.as_deref()), tab, x, y, width);
+            ui.hits.truncate(kept);
+        }
+        ui.pop_clip();
+
+        // 스크롤 막대(넘칠 때만)
+        let max = self.max_scroll();
+        if max > 0.0 && viewport.h > 0.0 {
+            let total = viewport.h + max;
+            let thumb = (viewport.h * viewport.h / total).max(24.0);
+            let top = viewport.y + (viewport.h - thumb) * (self.scroll / max);
+            ui.fill_rounded(Rect::new(area.right() - 6.0, top + 2.0, 3.0, thumb - 4.0), 1.5, palette.tertiary);
+        }
+    }
+}
+
+/// 재생 중 표시(막대 세 개, 움직이지 않는다: 대기 중 CPU를 쓰지 않게).
+fn equalizer(ui: &Ui, x: f32, center_y: f32, color: Color) {
+    for (index, height) in [8.0_f32, 12.0, 6.0].into_iter().enumerate() {
+        ui.fill_rounded(Rect::new(x + index as f32 * 5.0, center_y + 6.0 - height, 3.0, height), 1.5, color);
+    }
+}
+
+/// 탭 내용을 그리고(또는 재고) 높이를 돌려준다. `search`는 (클립보드 검색어, 조합 중인 글자).
+fn paint_tab(ui: &mut Ui, data: &IslandData, search: (&str, &str, u8, Option<&str>), tab: Tab, x: f32, y: f32, width: f32) -> f32 {
+    match tab {
+        Tab::Usage => usage_tab::paint(ui, data, x, y, width),
+        Tab::System => system_tab::paint(ui, data, x, y, width),
+        Tab::Notifications => notifications_tab::paint(ui, data, x, y, width),
+        Tab::Media => media_tab::paint(ui, data, x, y, width),
+        Tab::Downloads => files_tab::downloads(ui, data, x, y, width),
+        Tab::FileTray => files_tab::tray(ui, data, x, y, width),
+        Tab::Screenshots | Tab::Clipboard => clipboard_tab::paint(ui, data, search, x, y, width),
+        Tab::Bluetooth => bluetooth_tab::paint(ui, data, x, y, width),
+    }
+}
+
+/// 탭 맨 위 줄: 제목(· 보조 글).
+pub fn heading(ui: &Ui, title: &str, detail: Option<&str>, x: f32, y: f32, width: f32, height: f32) {
+    let palette = ui.palette;
+    let title_font = Font::semibold(14.0);
+    let title_width = ui.text_width(title, title_font);
+    ui.text(title, Rect::new(x, y, title_width + 1.0, height), title_font, palette.text, Align::Start);
+    if let Some(detail) = detail {
+        let left = x + title_width + 8.0;
+        ui.text(detail, Rect::new(left, y + 1.0, (x + width - left).max(0.0), height), Font::text(12.0), palette.secondary, Align::Start);
+    }
+}
+
+/// 숫자 글꼴(값).
+pub fn number_font(size: f32) -> Font {
+    Font::text(size).weight(Weight::Semibold)
+}
+
+/// "방금" · "5분 전" · "3시간 전" · "2일 전".
+pub fn ago(time: i64, now: i64) -> String {
+    let minutes = (now - time).max(0) / 60_000;
+    match minutes {
+        0 => "방금".into(),
+        1..60 => format!("{minutes}분 전"),
+        60..1440 => format!("{}시간 전", minutes / 60),
+        _ => format!("{}일 전", minutes / 1440),
+    }
+}
+
+#[test]
+fn calendar_formats_midnight_and_new_year() {
+    use mactatus_core::time::Civil;
+    for (millis, time, date) in [(-1, "23:59", "12/31"), (0, "00:00", "01/01")] {
+        let local = Civil::from_ms(millis);
+        assert!(matches!(SummaryValue::calendar(8, &local), SummaryValue::Text(t) if t == time));
+        assert!(matches!(SummaryValue::calendar(9, &local), SummaryValue::Text(d) if d == date));
+    }
+}
+
+#[test]
+fn expansion_follows_the_current_preview() {
+    let mut flash = Flash::usage(true, String::new());
+    for tab in [Tab::Usage, Tab::Notifications, Tab::Clipboard, Tab::FileTray, Tab::Bluetooth] {
+        flash.tab = Some(tab);
+        assert_eq!(Compact::Flash(&flash).tab(), tab);
+    }
+    flash.tab = None;
+    assert_eq!(Compact::Flash(&flash).tab(), Tab::System);
+    assert_eq!(Compact::Media { art: None, title: "song" }.tab(), Tab::Media);
+    assert_eq!(Compact::Download { name: String::new(), rate: String::new() }.tab(), Tab::Downloads);
+    for first in [Tab::System, Tab::Usage] {
+        let overview = Overview { parts: vec![("first", SummaryValue::Ratio(None), first), ("second", SummaryValue::Ratio(None), Tab::System)], rings: false, colors: false };
+        assert_eq!(Compact::Overview(overview).tab(), first);
+    }
+}
+
+#[test]
+fn notification_preview_can_be_redacted() {
+    let mut flash = Flash {
+        icon: FlashIcon::Notice { logo: None, body: "본문".into(), time: 0, count: 1 },
+        title: "제목".into(), detail: Some("보낸 앱".into()), tab: Some(Tab::Notifications),
+        level: None, duration_ms: 5000,
+    };
+    assert_eq!(flash.card_size(), Some((412.0, 128.0)));
+    flash.combine(&flash.clone());
+    assert!(matches!(flash.icon, FlashIcon::Notice { count: 2, .. }));
+    flash.hide_preview();
+    assert!(flash.title.is_empty());
+    assert!(matches!(flash.icon, FlashIcon::Notice { ref body, .. } if body.is_empty()));
+    assert_eq!(flash.detail.as_deref(), Some("보낸 앱"));
+    assert_eq!(flash.card_size(), Some((380.0, 76.0)));
+}

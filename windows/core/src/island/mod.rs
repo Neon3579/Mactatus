@@ -1,0 +1,8 @@
+//! 다이나믹 아일랜드: 크기·자리 계산과 모듈별 규칙(디스크·Windows API와 떨어진 부분).
+
+pub mod bluetooth;
+pub mod clipboard;
+pub mod downloads;
+pub mod layout;
+pub mod media;
+pub mod tray;

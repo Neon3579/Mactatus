@@ -1,6 +1,6 @@
 @echo off
 rem Builds Mactatus, closes the running copy and starts the new build.
-rem Usage: run.cmd [Release^|Debug]   (default: Release)
+rem Usage: run.cmd [release^|debug]   (default: release)
 setlocal
 cd /d "%~dp0"
 rem Ask politely first (WM_CLOSE), so the tray icons are removed; force only if it is still running.

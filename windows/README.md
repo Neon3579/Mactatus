@@ -1,19 +1,44 @@
 # Mactatus for Windows
 
-macOS판 Mactatus의 ① AI 사용량과 ② 시스템 리소스를 Windows 알림 영역(작업 표시줄 오른쪽 아이콘 모음)으로 옮긴 앱이다. 결정 사항과 이유는 [PLAN.md 12장](../PLAN.md#12-windows-버전), 확인 상태는 [docs/spike-results.md](../docs/spike-results.md#windows-버전--확인-상태)에 있다.
+macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **다이나믹 아일랜드** 하나에 모든 기능을 모으고, 작업 표시줄 오른쪽(알림 영역)에 아이콘을 둔다. 결정 사항과 이유는 [PLAN.md 12장](../PLAN.md#12-windows-버전), 확인 상태는 [docs/spike-results.md](../docs/spike-results.md#windows-버전--확인-상태)에 있다.
 
-| 아이콘 | 누르면 | 오른쪽 클릭 |
-|---|---|---|
-| AI 사용량(원형 게이지 또는 숫자) | Claude Code·Codex·Gemini(안 되면 Antigravity) 한도와 리셋 시각 | 지금 새로 고침 · 설정… · 종료 |
-| 시스템 리소스(CPU 그래프·숫자·칩 모양) | CPU(코어·많이 쓰는 프로그램)·메모리·GPU·네트워크·디스크·배터리 | 같은 메뉴 |
+> **Rust로 다시 만드는 중**(PLAN.md 12장 R1~R7). R5 이후 아일랜드·테마·클립보드를 개선하고 있다. C#판(`src`·`tests`)은 옮길 때 참고만 하고, Rust판이 같은 기능을 갖추면(R7) 지운다. C#판을 빌드하는 방법은 맨 아래에 있다.
 
-macOS판에서 빠진 것: 노치 허브(Windows에는 노치가 없음), 메뉴바 서랍(Windows는 "숨겨진 아이콘"이 원래 있음), 음악·클립보드·블루투스(Windows 기본 기능: 미디어 컨트롤, Win+V, 빠른 설정).
+## 현재 기능
+
+| 어디 | 하는 일 |
+|---|---|
+| 다이나믹 아일랜드 — 미니 | 기본 요약은 CPU·RAM·GPU 사용률. 최대 네 칸에 배터리나 Claude·Codex·Antigravity의 한도 사용률도 선택할 수 있다. 재생 중인 음악·받는 중인 파일이 있으면 그것. 잠깐 알림: 한도 알림, 다른 앱의 Windows 알림, 다운로드 끝남, 스크린샷, 블루투스 연결·끊김, Caps Lock·충전·에너지 절약·(켜면) 볼륨 |
+| 다이나믹 아일랜드 — 펼침 | 탭: **AI 사용량**(서비스별 한도 막대·리셋까지 남은 시간, 새로 고침) · **시스템**(CPU 그래프·많이 쓰는 프로그램, 메모리, GPU·네트워크, 디스크, 배터리) · **알림**(알림 센터의 최근 알림) · **음악**(앨범아트·재생 위치·이전·재생·다음) · **다운로드**(받는 중·최근 파일) · **파일 트레이**(끌어 놓은 파일, 끌어서 꺼내기) · **클립보드**(최근 스크린샷 8장과 기록을 함께 검색, 누르면 다시 복사) · **블루투스**(연결된 기기·배터리). 설정에서 끈 기능의 탭은 없고, 블루투스 탭은 블루투스 어댑터가 있을 때만 |
+| 알림 영역 아이콘 두 개 | AI 사용량 · 시스템 리소스(각각 설정에서 끌 수 있음). 누르면 그 탭으로 아일랜드를 펼치고(열려 있으면 접음), 오른쪽 클릭하면 메뉴(다이나믹 아일랜드 펼치기 · 지금 새로 고침 · 설정… · Mactatus 종료) |
+| 설정 창 | 일반(Windows 시작 때 실행·개인정보·버전) · AI 사용량(서비스·새로 고침 주기·아이콘·한도 알림) · 시스템 리소스 · 다이나믹 아일랜드(위치·단축키·요약 항목·기능별 켜기) · 테마 및 모양. 바꾸면 바로 저장·반영 |
+| Windows 알림(풍선) | 한도 알림은 아일랜드에 띄우고, 아일랜드가 꺼져 있거나 전체 화면 때문에 숨어 있을 때만 Windows 알림으로 보낸다(AI 사용량 아이콘을 켠 경우) |
+
+아일랜드 쓰는 법
+
+- 기본적으로 작업 창 뒤에 둔다. **Ctrl+Alt+I**로 바로 펼치거나 접는다. 주 모니터 상단 중앙 200×4 DIP 안에서 휠을 내리면 요약만 맨 위로 올라오고 휠을 올리면 돌아간다. 이 영역에 마우스를 옮기거나 클릭하는 것만으로 호출하지 않는다. 가려진 요약은 0.18초 동안 내려온다. 휠로 올린 요약은 마우스를 올려도 펼쳐지지 않는다. 원하는 항목을 클릭하면 해당 탭이 열린다. 사용하지 않으면 설정 시간(기본 5초) 뒤에 돌아간다.
+- 펼치면 아일랜드가 맨 위에 있고, 기본 설정에서는 접힘 애니메이션이 끝나면 작업 창 뒤로 돌아간다. 알림 카드를 클릭하면 기록을 남기고 요약으로 접는다. 일반 요약의 클릭·마우스 올림은 가리킨 항목, 단축키는 현재 미리보기(알림·다운로드·재생 중인 미디어·첫 요약 항목)에 맞는 탭을 연다.
+- 다이나믹 아일랜드 설정의 요약 화면에서 시스템·노트북·AI 사용량·CPU와 메모리·날짜와 시계 프리셋을 고르거나 직접 네 칸을 구성한다. 시계는 PC의 현지 시각을 24시간제로 보여 주고, 날짜는 월/일 순서다. VRAM은 전용 메모리 사용량, 디스크는 시스템 볼륨 사용률, ↓↑는 송수신 합산 속도다. 음악을 한 칸에 지정하면 재생 중에도 나머지 항목이 유지된다. 설정 미리보기의 숫자는 예시다.
+- 바탕화면에 보이는 요약에 0.2초 마우스를 올리거나 눌러 펼친다. 마우스가 벗어나면 0.4초 뒤 접는다. 키보드로 열었거나 메뉴 사용 중이면 유지한다.
+- 상단 휠 호출을 끄면 아일랜드의 알림 자동 표시도 꺼진다. 키보드와 알림 영역 아이콘은 계속 쓸 수 있다. Windows 알림 미리보기를 끄면 자동 표시에는 앱 이름만 보인다. Windows 자체 알림 설정은 바뀌지 않는다.
+- 클립보드에서 카드·목록을 전환하고 종류별로 거른다. 키보드로 열었을 때 Ctrl+F로 검색하고 화살표 키로 항목을 이동한다. Space로 미리보기를 열고 Esc로 닫는다. 기록을 지워도 스크린샷 원본은 남는다. 최근 스크린샷과 10초 미만 차이로 복사한 동일 파일은 한 장으로 표시하고, 우클릭으로 원본 폴더를 연다. 스크린샷 파일의 휴지통 이동은 파일 우클릭 메뉴에서 별도로 실행한다.
+- 테마 및 모양에서 배경색·강조색과 불투명도를 지정할 수 있다. 밝거나 어두운 바탕 위에서도 글자를 읽을 수 있도록 표시할 때 불투명도와 글자색을 보정한다. Liquid Glass는 반투명 표면과 반사 테두리를 그린다. 지원되는 Windows 11에서는 정지한 아일랜드의 둥근 윤곽 안쪽에만 실시간 배경 흐림을 적용한다. 화면을 캡처하지 않고 Windows 합성기를 사용한다. 애니메이션·고대비·절전 중이거나 블러를 사용할 수 없으면 배경 효과를 생략한다. 굴절은 지원하지 않는다.
+- 알림 영역 아이콘·메뉴·두 번째 실행으로 열면 키보드로 다룰 수 있다: Tab·Shift+Tab(이동), Ctrl+Tab 또는 탭 단추에서 ←·→(탭 바꾸기), Enter·스페이스(누르기), Esc(접기). 접으면 원래 쓰던 창에 키보드를 돌려준다
+- 휠로 펼침 내용을 위아래로 움직인다(내용이 높이 480을 넘을 때)
+- 파일을 아일랜드로 끌어 오면 파일 트레이에 담긴다. 트레이·스크린샷·다운로드의 파일은 끌어서 다른 앱에 놓거나 오른쪽 클릭(열기·폴더에서 보기·복사·휴지통 등)
+- 전체 화면 앱(게임·동영상·발표)이 주 모니터를 덮으면 숨는다
+- 오른쪽 클릭: 알림 영역 아이콘과 같은 메뉴. 펼침 오른쪽 위의 톱니 단추는 보고 있던 탭에 맞는 설정 화면을 연다
+- 눌러도 다른 창의 키보드를 빼앗지 않고, 작업 표시줄·Alt+Tab에 나오지 않는다
+- Windows의 "애니메이션 효과"를 끄면 용수철 움직임 없이 바로 바뀐다. 고대비 테마면 Windows가 정한 색을 쓴다
+
+다른 앱의 Windows 알림을 아일랜드에 보여주려면 처음 한 번 Windows가 묻는 **알림 접근**을 허용해야 한다(설정 → 개인 정보 및 보안 → 알림). Windows 알림 배너는 그대로 뜨고, 아일랜드는 같은 알림을 함께 보여준다. 알림 내용은 메모리에서만 쓰고 저장·기록하지 않는다.
+
+아직 없는 것: 접근성 마무리(화면 읽기 프로그램·도구 설명, R6), 시스템 탭의 프로그램 아이콘(지금은 같은 모양의 아이콘). 설정은 `%APPDATA%\Mactatus\settings.json`(C#판과 같은 파일, 같은 이름)을 쓴다.
 
 ## 필요한 것
 
-- **Windows 11**(대상). Windows 10에서도 켜지지만 모양(둥근 모서리·아크릴)은 맞추지 않았다
-- **.NET 10 SDK**(x64): 빌드에 필요하고, 실행에 필요한 .NET 10 Desktop Runtime도 함께 설치된다
-- NuGet 패키지는 쓰지 않는다(외부 의존성 없음)
+- **Windows 11 x64**(대상). Windows 10에서도 켜지지만 모양은 맞추지 않았다
+- rustup의 stable **`x86_64-pc-windows-gnu`** 도구 모음(Visual Studio는 필요 없음). 외부 크레이트는 `windows` 0.58뿐이다(0.59부터는 gnu 도구 모음으로 연결이 안 된다)
 
 ## 빌드·실행·테스트
 
@@ -23,7 +48,7 @@ macOS판에서 빠진 것: 노치 허브(Windows에는 노치가 없음), 메뉴
 build.cmd
 ```
 
-`build\Mactatus\Mactatus.exe`가 만들어진다(`build.cmd Debug`로 디버그 빌드).
+`build\Mactatus\Mactatus.exe`가 만들어진다(`build.cmd debug`로 디버그 빌드). 저장소 경로의 한글(`문서`) 때문에 MinGW 링커가 결과 파일을 못 만들어서, 빌드는 `%LOCALAPPDATA%\mactatus-target`에서 하고 실행 파일만 복사해 온다. rustup의 `self-contained` 폴더(dlltool·링커)도 PATH에 넣어 준다.
 
 ```bat
 run.cmd
@@ -35,7 +60,25 @@ run.cmd
 test.cmd
 ```
 
-Core 테스트(파서·조회 흐름·측정 계산·창 위치·설정 저장)를 돌린다. `test.cmd Layout`처럼 이름 일부를 주면 그 테스트만 돌린다. 사용량 파서 테스트는 macOS판과 같은 샘플(`Packages/UsageKit/Tests`)을 쓴다.
+core 테스트(사용량 파서·조회 흐름·알림 계획, 측정 계산, 설정·설정 화면 항목, 단축키, 아일랜드 규칙)와 app 테스트를 돌린다. `test.cmd layout`처럼 이름 일부를 주면 그 테스트만 돌린다. 사용량 파서 테스트는 macOS판과 같은 샘플(`Packages/UsageKit/Tests/UsageKitTests/Fixtures`)을 쓴다.
+
+직접 cargo를 부를 때(PowerShell):
+
+```powershell
+$env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\mactatus-target"
+$env:PATH = "$env:USERPROFILE\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained;$env:PATH"
+cargo build -p mactatus --release        # → %LOCALAPPDATA%\mactatus-target\release\mactatus.exe
+cargo test -p mactatus-core -p mactatus
+```
+
+`app/build.rs`가 앱 매니페스트(`app/mactatus.manifest`)와 버전 정보(파일 설명 "Mactatus")를 리소스 오브젝트로 직접 만들어 넣는다(gnu 도구 모음에는 리소스 컴파일러가 없음).
+
+| 실행 방법 | 하는 일 |
+|---|---|
+| `Mactatus.exe` | 앱. 끄려면 오른쪽 클릭 → "Mactatus 종료" 또는 `taskkill /pid <pid>`(WM_CLOSE). 이미 켜져 있으면 그쪽 아일랜드를 펼치고(아일랜드를 꺼 두었으면 설정 창을 열고) 끝난다 |
+| `Mactatus.exe --settings` | 설정 창을 연다(이미 켜져 있으면 그쪽에서) |
+| `Mactatus.exe --snapshot <폴더>` | 아래 "화면 확인" |
+| `Mactatus.exe --metrics-detail` | 아래 "성능 확인" |
 
 ## 화면 확인(스냅숏)
 
@@ -43,80 +86,94 @@ Core 테스트(파서·조회 흐름·측정 계산·창 위치·설정 저장)�
 build\Mactatus\Mactatus.exe --snapshot snapshots
 ```
 
-한 번 조회·측정한 뒤 알림 영역을 열지 않고 아래 파일을 만들고 끝난다(2배 배율 PNG, 라이트·다크).
+한 번 조회·측정한 뒤 화면을 열지 않고 아래 파일을 만들고 끝난다(2배 배율 PNG, 라이트·다크 바탕).
 
 | 파일 | 내용 |
 |---|---|
-| `usage-*.png`, `usage-empty-*.png` | AI 사용량 창, 표시할 서비스가 없을 때 |
-| `system-*.png` | 시스템 리소스 창 |
-| `settings-{general,usage,system}-*.png` | 설정 창 세 쪽 |
+| `island-compact-*.png` | 아일랜드 미니(기본 CPU·RAM·GPU) |
+| `island-flash-*.png` | 한도 알림 예시 |
+| `island-usage-*.png`, `island-usage-empty-*.png` | AI 사용량 탭, 표시할 서비스가 없을 때 |
+| `island-notification-*.png` | Windows 알림 본문 예시 |
+| `island-system-*.png` | 시스템 탭 |
+| `island-downloads-*.png` · `island-clipboard-list-*.png` · `island-tray-*.png` · `island-clipboard-*.png` · `island-bluetooth-*.png` | 기능 탭(예시 파일·기기) |
+| `island-compact-download-*.png` | 받는 중인 파일을 보여주는 미니 |
+| `settings-{general,usage,system,island,appearance}-{light,dark}.png` | 설정 창 다섯 화면(1배율, 쪽 전체). 지금 설정 파일의 값으로 그리고, 자동 실행은 꺼진 것으로 그린다 |
 | `tray-*.png` | 알림 영역 아이콘 모음(게이지 4단계·숫자, 그래프·숫자·칩) |
-| `summary.txt` | 조회·측정 결과 요약(토큰·이메일·IP 주소는 넣지 않음) |
-| `error.txt` | 실패했을 때만: 오류 종류와 위치(파일 경로가 들어갈 수 있음) |
+| `summary.txt` | 조회·측정 결과 요약(C#판과 같은 형식 + 알림 영역 아이콘 값). 토큰·이메일·IP 주소는 넣지 않는다 |
 
-아크릴 배경은 PNG에 담기지 않아 그 기본색으로 칠한다.
+아일랜드의 라이트·다크 스냅숏은 선택한 테마를 유지하고 뒤에 깔린 바탕색만 바꾼다. 측정을 몇 번만 하므로 CPU 그래프는 오른쪽 끝에 조금만 그려진다.
 
 ## 성능 확인
 
-```bat
-build\Mactatus\Mactatus.exe --metrics-detail
-```
-
-시스템 리소스 창이 열린 것처럼 1초마다 전부 잰다. 켠 뒤 12초쯤 지나서 PowerShell로 60초 동안의 CPU 사용률(한 코어 기준, macOS판의 `ps`와 같은 기준)과 메모리를 잰다.
+켠 뒤 12초쯤 지나서 PowerShell로 60초 동안의 CPU 사용률(한 코어 기준, macOS판의 `ps`와 같은 기준)과 메모리를 잰다.
 
 ```powershell
 $p = Get-Process Mactatus; $a = $p.TotalProcessorTime; Start-Sleep 60; $p.Refresh(); "CPU {0:N2}% · 메모리 {1:N0}MB" -f (($p.TotalProcessorTime - $a).TotalSeconds / 60 * 100), ($p.WorkingSet64 / 1MB)
 ```
 
-목표: 대기 중 CPU 0.5% 미만, 메모리 100MB 미만. 창이 닫혀 있으면 5초(에너지 절약 중 10초)마다 CPU·메모리만 재고, 화면이 잠기거나 꺼지거나 절전이면 멈춘다.
+- 대기 중(아일랜드 미니): 목표 CPU 0.5% 미만, 메모리 100MB 미만. 5초(에너지 절약 중 10초)마다 CPU·메모리와 선택한 GPU·배터리를 재고, 화면이 잠기거나 꺼지거나 절전이면 멈춘다. 전체 화면 앱 때문에 아일랜드가 숨고 시스템 아이콘도 꺼져 있으면 재지 않는다
+- 기능 모듈은 바뀔 때만 일한다: 폴더(다운로드·스크린샷)는 ReadDirectoryChangesW, 클립보드는 클립보드 리스너, 음악은 미디어 세션 이벤트, 블루투스는 장치 알림. 다른 앱의 알림 목록은 한 번 읽는 데 수십 ms가 들어 몇 초마다 읽지 않고, Windows 알림 배너가 나타날 때(아래 "읽는 것" 참고)와 알림 탭을 열 때, 그 밖에는 5분에 한 번만 읽는다
+- `Mactatus.exe --metrics-detail`: 시스템 탭을 펼친 것처럼 1초마다 전부 잰다
 
 ## 읽는 것·저장하는 것
 
-- 설정: `%APPDATA%\Mactatus\settings.json`(바꾸면 바로 저장)
+- 설정: `%APPDATA%\Mactatus\settings.json`
+- 자동 실행: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`의 `Mactatus` 값(설정 창에서 켤 때만 만든다). Windows 설정의 "시작 앱"에서 꺼 둔 경우(`...\Explorer\StartupApproved\Run`)는 바꾸지 않고 그 화면만 열어 준다
+- 클립보드 기록: `%LOCALAPPDATA%\Mactatus\Clipboard`(Windows 데이터 보호 API로 암호화, 이 사용자만 풀 수 있음). 비밀번호 관리자가 "기록하지 말라"고 표시한 내용은 저장하지 않는다. 설정 창 → 다이나믹 아일랜드 → "모두 지우기"로 지운다
+- 파일 트레이: `%LOCALAPPDATA%\Mactatus\Tray`(목록 `tray.json`, 복사본을 만들도록 했으면 `Files`)
+- 다른 앱의 알림: 알림 센터에서 읽어 메모리에서만 쓴다(저장·기록하지 않음)
 - Claude CLI로 다시 읽을 때 쓰는 빈 작업 폴더: `%LOCALAPPDATA%\Mactatus\ClaudeProbe`
 - **읽기만** 하는 파일: `%USERPROFILE%\.claude\.credentials.json`, `%USERPROFILE%\.codex\auth.json`(`CODEX_HOME`이 있으면 그 폴더), `%USERPROFILE%\.gemini\oauth_creds.json`, `%USERPROFILE%\.gemini\antigravity\daemon\*.json`
 - 토큰은 메모리에서만 쓰고 `api.anthropic.com`, `chatgpt.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`과 이 PC의 Antigravity(`127.0.0.1`)에만 보낸다. 텔레메트리 없음
-- 시작 프로그램: 설정 → 일반에서 켜면 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`에 등록한다. Windows 설정에서 꺼 둔 경우에는 안내만 하고 직접 바꾸지 않는다
+
+비공식 API·경로를 쓰는 파일(맨 위 주석에 "비공식"과 확인한 버전): 사용량 조회(`app/src/usage/*`, `core/src/usage/*`), 프로세스별 CPU(`core/src/metrics/process.rs`), 메뉴 다크 모드(`app/src/menu_theme.rs`, uxtheme.dll 서수 135·104·136), 다른 앱의 알림 읽기(`app/src/modules/notifications.rs`: 패키지 없는 앱에서 UserNotificationListener를 쓰고, 알림 배너 창이 나타나는 것을 보고 다시 읽음), 블루투스 배터리(`app/src/modules/bluetooth.rs`: 문서에 없는 장치 속성).
 
 ## 폴더
 
 ```
 windows/
-├─ Mactatus.Windows.slnx       솔루션(Visual Studio 2026·dotnet CLI)
+├─ Cargo.toml                Rust 작업 공간(core · app)
 ├─ build.cmd · run.cmd · test.cmd
-├─ src/Mactatus.Core/          Windows API 없는 부분(리눅스에서도 빌드·테스트)
-│  ├─ Usage/                   Claude · Codex · Gemini(→ Antigravity) 조회·파서·알림 계획 (macOS UsageKit을 옮김)
-│  ├─ Metrics/                 CPU·GPU 계산, 프로세스 표 해석, 표시 형식
-│  ├─ Layout/                  알림 영역 창 위치 계산
-│  └─ Settings/                설정(JSON)
-├─ src/Mactatus.App/           WPF 앱(Fluent 테마)
-│  ├─ Tray/                    알림 영역 아이콘(Shell_NotifyIcon)·숨은 메시지 창·아이콘 그림
-│  ├─ Metrics/                 성능 카운터(PDH)·배터리·측정 반복
-│  ├─ UI/                      알림 영역 창·사용량·시스템·설정 화면
-│  ├─ Services/                시작 프로그램, 프로그램 아이콘, 스냅숏 모드
-│  └─ Interop/Native.cs        Win32 선언
-└─ tests/Mactatus.Core.Tests/  테스트(자체 실행기, 패키지 없음)
+├─ core/                     Windows API 없는 부분(어디서나 cargo test)
+│  └─ src/                   사용량 파서·조회·알림 계획, 측정 계산·표시 형식, 설정·설정 화면 항목(settings_ui),
+│                            단축키 글자, 아일랜드 규칙(크기·음악·다운로드·트레이·클립보드·블루투스)
+└─ app/                      Win32 앱
+   ├─ build.rs · mactatus.manifest     실행 파일 리소스
+   └─ src/
+      ├─ app.rs                         숨은 메시지 창 · 알림 영역 · 조회·측정·아일랜드·모듈·설정 연결 · 단축키
+      ├─ island/                        다이나믹 아일랜드
+      │  ├─ mod.rs                      창(레이어드)·높이(바탕화면/맨 위)·용수철·마우스·키보드·스냅숏용 그리기
+      │  ├─ view.rs · ui.rs             미니·펼침 배치, 색·단추·막대·고리·그래프
+      │  ├─ *_tab.rs                    탭 화면(사용량·시스템·알림·음악·파일(다운로드·트레이)·클립보드(스크린샷 포함)·블루투스)
+      │  ├─ drop.rs                     파일 끌어 놓기(OLE) → 파일 트레이
+      │  └─ fullscreen.rs               전체 화면 앱 감지
+      ├─ modules/                       기능 모듈: 알림(비공식)·음악·상태·다운로드·트레이·스크린샷·클립보드·블루투스(배터리 비공식),
+      │                                 폴더 지켜보기(watch.rs) · 파일 아이콘·미리보기(icons.rs)
+      ├─ settings_window.rs · autostart.rs  설정 창(Direct2D로 직접 그림) · 자동 실행(HKCU Run)
+      ├─ tray.rs · tray_icons.rs        Shell_NotifyIcon · 아이콘 그림(게이지·숫자·그래프·칩)
+      ├─ usage/ · http.rs · process.rs  서비스별 조회 · WinHTTP · 명령 실행(작업 개체)
+      ├─ metrics/                       PDH 카운터 · 배터리 · 네트워크 · 측정 스레드
+      ├─ gfx.rs · theme.rs · image.rs   Direct2D(소프트웨어)·DirectWrite · 다크·라이트·고대비 · PNG 저장(WIC)
+      ├─ clip.rs · shell.rs · com.rs    클립보드 · 탐색기에 맡기는 일(열기·휴지통·끌어서 꺼내기) · 콜백용 COM 객체(손으로 만듦)
+      ├─ spring.rs · zones.rs · win.rs  용수철 움직임 · 시간대 · 작은 Win32 도우미
+      └─ snapshot.rs · menu_theme.rs    --snapshot · 메뉴 다크 모드(비공식)
 ```
 
 ## 개발 규칙(macOS판 규칙에 더해)
 
-- WPF 기본 Fluent 테마(`ThemeMode="System"`)의 리소스 키로만 색을 쓴다. 예외는 상태 색상 3개
+- 화면은 Direct2D 소프트웨어 렌더링 + DirectWrite로 직접 그린다(GPU 장치를 만들지 않는다)
+- 아일랜드는 Classic Black이 기본이고 테마를 바꿀 수 있다. 그 밖의 색은 Windows 설정(다크·라이트·고대비·강조 색)에서 가져온다. 예외는 상태 색상 3개(초록 정상 / 노랑 70% 이상 / 빨강 90% 이상)
+- Windows API가 필요 없는 계산은 core에 두고 테스트한다
 - `.cmd` 파일은 ASCII만 쓴다(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽는다). 줄 끝은 CRLF(`.gitattributes`)
-- `.csproj`·`.props`의 XML 주석에 `--`를 쓰지 않는다(MSBuild가 실패한다)
-- 비공식 경로(사용량 API, `NtQuerySystemInformation`의 문서에 없는 자리)는 파일 맨 위에 "비공식"과 확인한 버전을 적는다
+- 비공식 경로(사용량 API, `NtQuerySystemInformation`의 문서에 없는 자리 등)는 파일 맨 위에 "비공식"과 확인한 버전을 적는다
 
-## 리눅스(클라우드 세션)에서 확인하는 방법
+## C#판(참고용, R7에서 지움)
 
-Windows가 없을 때는 빌드·테스트와 Wine 확인까지만 할 수 있다. Wine은 Windows와 다르므로(아크릴·둥근 모서리·알림 영역·성능 카운터 없음) "죽지 않고 그려지는지"만 본다.
+`build.cmd`·`run.cmd`·`test.cmd`는 이제 Rust판을 만든다. C#판(WPF, .NET 10 SDK 필요)은 직접 부른다.
 
-```bash
-cd windows && dotnet build Mactatus.Windows.slnx && dotnet run --project tests/Mactatus.Core.Tests
+```bat
+dotnet publish src\Mactatus.App\Mactatus.App.csproj -c Release -o build\MactatusCs
+dotnet run --project tests\Mactatus.Core.Tests
 ```
 
-Wine 확인 순서(2026-12-17, Ubuntu 24.04 · Wine 9.0):
-
-1. `apt-get install --no-install-recommends wine wine64` 후 `mkdir -p /run/user/0 && chmod 700 /run/user/0`(없으면 Wine 9.0이 `free(): invalid pointer`로 죽는다)
-2. `dotnet publish src/Mactatus.App/Mactatus.App.csproj -c Release -r win-x64 --self-contained -o <폴더>`
-3. `WINEDLLOVERRIDES="mshtml="`로 접두사를 만든다(`mscoree`는 끄면 안 된다: .NET 파일을 못 읽는다)
-4. Wine에는 Windows 글꼴이 없어 WPF가 "Unrecoverable system error"로 멈춘다. 리눅스 글꼴 사본의 이름을 Arial·Segoe UI·Malgun Gothic으로 바꿔 `drive_c/windows/Fonts`에 넣고 `HKLM\Software\Microsoft\Windows NT\CurrentVersion\Fonts`에 등록한다
-5. `xvfb-run -a -s "-screen 0 1920x1080x24" wine64 Mactatus.exe --snapshot <폴더>`
+C#판 스냅숏(`--snapshot`)은 알림 영역 창(`usage-*`·`system-*`)과 설정 창(`settings-*`)도 만든다. 리눅스(클라우드 세션)에서는 `dotnet build Mactatus.Windows.slnx`와 Wine으로 "죽지 않고 그려지는지"만 볼 수 있었다(2026-12-17, Ubuntu 24.04 · Wine 9.0: `/run/user/0`을 만들고, `WINEDLLOVERRIDES="mshtml="`, Windows 글꼴 대신 이름을 바꾼 리눅스 글꼴을 등록, `xvfb-run`으로 실행).
