@@ -33,6 +33,7 @@ internal sealed class SettingsView : Grid
         General,
         Usage,
         System,
+        Island,
     }
 
     private static readonly (Page Page, string Title, string Glyph)[] Pages =
@@ -40,6 +41,7 @@ internal sealed class SettingsView : Grid
         (Page.General, "일반", Theme.GlyphSettings),
         (Page.Usage, "AI 사용량", Theme.GlyphDiagnostic),
         (Page.System, "시스템 리소스", Theme.GlyphDevice),
+        (Page.Island, "다이나믹 아일랜드", "\uE7F4"),
     ];
 
     private readonly AppSettings settings;
@@ -182,6 +184,9 @@ internal sealed class SettingsView : Grid
             case Page.System:
                 BuildSystem(content);
                 break;
+            case Page.Island:
+                BuildIsland(content);
+                break;
             default:
                 BuildGeneral(content);
                 break;
@@ -241,6 +246,7 @@ internal sealed class SettingsView : Grid
         CheckRow(page, "Gemini", "Gemini CLI 한도를 못 읽으면 Antigravity 한도를 보여줘요.", settings.GeminiEnabled, value => settings.GeminiEnabled = value);
 
         Section(page, "조회");
+        CheckRow(page, "알림 영역에 AI 사용량 아이콘 보이기", "끄면 한도 알림은 다이나믹 아일랜드에만 나와요.", settings.UsageIconEnabled, value => settings.UsageIconEnabled = value);
         Row(page, "새로 고침 주기", null, Choice(
             [1, 3, 5, 10, 15], minutes => $"{minutes}분", settings.RefreshMinutes, value => settings.RefreshMinutes = value));
         Row(page, "알림 영역 아이콘", "가장 많이 쓴 한도를 보여줘요.", Choice(
@@ -303,6 +309,80 @@ internal sealed class SettingsView : Grid
             Theme.Caption, Theme.TextSecondary);
         note.Margin = new Thickness(2, 8, 2, 0);
         page.Children.Add(note);
+    }
+
+    // 다이나믹 아일랜드
+
+    /// <summary>클립보드 기록 모두 지우기를 누름.</summary>
+    public event Action? ClearClipboardRequested;
+
+    private void BuildIsland(StackPanel page)
+    {
+        // 켜고 끌 수 있는지는 위쪽 설정을 따른다(아일랜드 → 기능 → 세부 설정)
+        var rules = new List<(UIElement Element, Func<bool> Enabled)>();
+        void Refresh()
+        {
+            foreach (var (element, enabled) in rules) element.IsEnabled = enabled();
+        }
+        void Add(UIElement element, Func<bool> enabled) => rules.Add((element, enabled));
+        bool Island() => settings.IslandEnabled;
+
+        Section(page, "아일랜드");
+        CheckRow(page, "다이나믹 아일랜드 보이기", "주 모니터 위쪽 가운데에 AI 사용량·CPU와 음악·다운로드 등을 모아 보여줘요.", settings.IslandEnabled, value =>
+        {
+            settings.IslandEnabled = value;
+            Refresh();
+        });
+        Add(CheckRow(page, "마우스를 올리면 펼치기", "끄면 눌러야 펼쳐져요.", settings.IslandHoverExpand, value => settings.IslandHoverExpand = value), Island);
+        Add(CheckRow(page, "전체 화면 앱에서는 숨기기", "게임·동영상·발표 화면을 가리지 않아요.", settings.IslandHideInFullScreen, value => settings.IslandHideInFullScreen = value), Island);
+
+        Section(page, "기능");
+        Add(CheckRow(page, "음악", "재생 중인 곡과 재생 버튼(Windows 볼륨 창에 미디어 컨트롤이 나오는 앱).", settings.MediaEnabled, value => settings.MediaEnabled = value), Island);
+        Add(CheckRow(page, "다운로드", "다운로드 폴더에서 받는 중인 파일과 완료 알림, 최근 받은 파일.", settings.DownloadsEnabled, value => settings.DownloadsEnabled = value), Island);
+
+        Add(CheckRow(page, "파일 트레이", "아일랜드로 파일을 끌어다 잠시 담아 두고, 필요할 때 다른 곳으로 끌어 놓아요.", settings.FileTrayEnabled, value =>
+        {
+            settings.FileTrayEnabled = value;
+            Refresh();
+        }), Island);
+        bool Tray() => settings.IslandEnabled && settings.FileTrayEnabled;
+        Add(CheckRow(page, "원본 대신 복사본 담기", "원본을 옮기거나 지워도 트레이의 파일은 남아요.", settings.FileTrayKeepsCopies, value => settings.FileTrayKeepsCopies = value), Tray);
+        Add(Row(page, "자동으로 비우기", "담은 지 이 시간이 지나면 트레이에서 빼요(원본은 그대로).", Choice(
+            [0, 1, 6, 24, 72, 168], hours => hours switch { 0 => "비우지 않음", < 24 => $"{hours}시간", _ => $"{hours / 24}일" },
+            settings.FileTrayClearHours, value => settings.FileTrayClearHours = value)), Tray);
+
+        Add(CheckRow(page, "스크린샷", "스크린샷을 찍으면 미리보기를 잠깐 보여주고 최근 스크린샷을 모아 둬요.", settings.ScreenshotsEnabled, value => settings.ScreenshotsEnabled = value), Island);
+
+        Add(CheckRow(page, "클립보드 기록",
+            "복사한 글·그림·파일을 이 PC에만 암호화해서 저장해요. 비밀번호 관리자 등이 기록하지 말라고 표시한 항목은 저장하지 않아요.",
+            settings.ClipboardEnabled, value =>
+            {
+                settings.ClipboardEnabled = value;
+                Refresh();
+            }), Island);
+        Add(Row(page, "기록 개수", "고정한 항목은 세지 않아요.", Choice(
+            [20, 50, 100, 200], count => $"{count}개", settings.ClipboardLimit, value => settings.ClipboardLimit = value)),
+            () => settings.IslandEnabled && settings.ClipboardEnabled);
+        // 지우기는 기능을 꺼도 할 수 있어야 한다
+        Row(page, "클립보드 기록 지우기", "고정한 항목까지 이 PC에서 지워요.", Theme.TextButton("기록 모두 지우기", (_, _) =>
+        {
+            var owner = Window.GetWindow(this);
+            const string question = "클립보드 기록을 모두 지울까요? 고정한 항목도 지워지고 되돌릴 수 없어요.";
+            var answer = owner is null
+                ? MessageBox.Show(question, "Mactatus", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel)
+                : MessageBox.Show(owner, question, "Mactatus", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+            if (answer == MessageBoxResult.OK) ClearClipboardRequested?.Invoke();
+        }));
+
+        Add(CheckRow(page, "블루투스", "기기가 연결되거나 끊기면 알려주고, 연결된 기기와 배터리를 보여줘요(목록에는 이어폰 같은 기본 블루투스 기기만 나와요).", settings.BluetoothEnabled, value => settings.BluetoothEnabled = value), Island);
+        Add(CheckRow(page, "상태 알림", "충전 연결·해제(노트북), 에너지 절약, Caps Lock을 잠깐 보여줘요.", settings.StatusEnabled, value =>
+        {
+            settings.StatusEnabled = value;
+            Refresh();
+        }), Island);
+        Add(CheckRow(page, "볼륨이 바뀔 때도 보여주기", "Windows도 볼륨 창을 띄워서 기본은 꺼져 있어요.", settings.StatusVolume, value => settings.StatusVolume = value),
+            () => settings.IslandEnabled && settings.StatusEnabled);
+        Refresh();
     }
 
     // 공통 모양

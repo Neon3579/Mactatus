@@ -124,4 +124,17 @@ internal static class StoreTests
         var alerts = planner.Handle(snapshot, new AlertSettings(true, 80, 95, false), Fixtures.Now);
         Check.Sequence(["남은 한도를 확인해 주세요."], alerts.Select(a => a.Body));
     }
+
+    [Test]
+    public static void AntigravityAlertsNameTheSource()
+    {
+        // Antigravity 창 이름에는 모델 이름이 이미 들어 있다("Gemini Gemini · 주간"처럼 겹치지 않게)
+        var planner = new UsageAlertPlanner();
+        var snapshot = new UsageSnapshot(ProviderId.Gemini, "Antigravity", null,
+            [new UsageWindow("g", "Gemini · 주간", 93, null), new UsageWindow("c", "Claude·GPT · 주간", 96, null)], [], Fixtures.Now);
+        var alerts = planner.Handle(snapshot, new AlertSettings(true, 80, 95, false), Fixtures.Now);
+        Check.Sequence(["Antigravity Gemini · 주간 한도 93%", "Antigravity Claude·GPT · 주간 한도 96%"], alerts.Select(a => a.Title));
+        var cli = new UsageSnapshot(ProviderId.Gemini, "Gemini CLI", null, [new UsageWindow("p", "gemini-2.5-pro", 90, null)], [], Fixtures.Now);
+        Check.Equal("Gemini", UsageAlertPlanner.ServiceName(cli), "Gemini CLI는 서비스 이름");
+    }
 }

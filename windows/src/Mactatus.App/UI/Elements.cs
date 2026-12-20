@@ -166,7 +166,10 @@ internal sealed class Sparkline : FrameworkElement
     }
 }
 
-/// <summary>논리 프로세서별 세로 막대. 하이브리드 CPU면 효율 코어와 성능 코어를 나눠 보여준다.</summary>
+/// <summary>
+/// 논리 프로세서별 세로 막대(작업 관리자의 "논리 프로세서" 보기와 같은 단위).
+/// 하이브리드 CPU면 효율 코어와 성능 코어를 나눠 보여준다.
+/// </summary>
 internal sealed class CoreBars : FrameworkElement
 {
     private const double BarHeight = 22;
@@ -200,7 +203,7 @@ internal sealed class CoreBars : FrameworkElement
         SetResourceReference(SuccessProperty, Theme.Success);
         SetResourceReference(CautionProperty, Theme.Caution);
         SetResourceReference(CriticalProperty, Theme.Critical);
-        AutomationProperties.SetName(this, "코어별 사용률");
+        AutomationProperties.SetName(this, "논리 프로세서별 사용률");
     }
 
     public Brush? Track { get => (Brush?)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
@@ -219,14 +222,6 @@ internal sealed class CoreBars : FrameworkElement
         }
     }
 
-    private List<(string Name, List<CoreReading> Cores)> Groups() =>
-        new[]
-        {
-            ("효율 코어", cores.Where(core => core.Kind == CoreKind.Efficiency).ToList()),
-            ("성능 코어", cores.Where(core => core.Kind == CoreKind.Performance).ToList()),
-            ("코어", cores.Where(core => core.Kind == CoreKind.Unknown).ToList()),
-        }.Where(group => group.Item2.Count > 0).ToList();
-
     protected override Size MeasureOverride(Size availableSize)
     {
         var width = double.IsInfinity(availableSize.Width) ? 300 : availableSize.Width;
@@ -235,7 +230,7 @@ internal sealed class CoreBars : FrameworkElement
 
     protected override void OnRender(DrawingContext context)
     {
-        var groups = Groups();
+        var groups = CoreGroup.From(cores);
         if (groups.Count == 0 || ActualWidth <= 0) return;
         var total = groups.Sum(group => group.Cores.Count);
         var available = ActualWidth - GroupGap * (groups.Count - 1);
@@ -251,10 +246,10 @@ internal sealed class CoreBars : FrameworkElement
         var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
         var x = 0.0;
-        foreach (var (name, groupCores) in groups)
+        foreach (var group in groups)
         {
             var groupStart = x;
-            foreach (var core in groupCores)
+            foreach (var core in group.Cores)
             {
                 var bar = new Rect(x, 0, barWidth, BarHeight);
                 context.DrawRoundedRectangle(Track, null, bar, 2, 2);
@@ -268,10 +263,13 @@ internal sealed class CoreBars : FrameworkElement
                 x += barWidth + gap;
             }
             x -= gap;
-            var label = new FormattedText($"{name} {groupCores.Count}개", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                LabelFace, Theme.Caption - 1, Label ?? Brushes.Gray, pixelsPerDip);
-            if (label.Width <= Math.Max(x - groupStart, 0) + GroupGap || groups.Count == 1)
-                context.DrawText(label, new Point(groupStart, BarHeight + LabelGap));
+            // 묶음이 하나면 줄 전체를 쓰고, 여럿이면 자기 막대 폭 안에 들어가는 이름표만 쓴다(긴 것 → 짧은 것)
+            var room = groups.Count == 1 ? ActualWidth : Math.Max(x - groupStart, 0) + GroupGap;
+            var label = new[] { group.Label(), group.Label(compact: true) }
+                .Select(text => new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    LabelFace, Theme.Caption - 1, Label ?? Brushes.Gray, pixelsPerDip))
+                .FirstOrDefault(text => text.Width <= room);
+            if (label is not null) context.DrawText(label, new Point(groupStart, BarHeight + LabelGap));
             x += GroupGap;
         }
     }

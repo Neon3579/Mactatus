@@ -48,6 +48,14 @@ internal sealed class MessageWindow : IDisposable
 
     public nint Handle => source.Handle;
 
+    /// <summary>
+    /// 이 창으로 오는 메시지를 아일랜드 모듈(클립보드·키보드·전원·블루투스)도 받게 한다.
+    /// 나중에 붙인 것이 먼저 받으므로, 다른 곳에서도 쓰는 메시지에는 handled를 켜지 않는다.
+    /// </summary>
+    public void AddHook(HwndSourceHook hook) => source.AddHook(hook);
+
+    public void RemoveHook(HwndSourceHook hook) => source.RemoveHook(hook);
+
     /// <summary>아이콘 콜백(아이콘 ID, 이벤트, 화면 좌표).</summary>
     public event Action<int, int, int, int>? TrayEvent;
 

@@ -1,7 +1,7 @@
 // 비공식: Antigravity 앱의 로컬 language_server(RetrieveUserQuotaSummary·GetUserStatus).
-// 요청 형식은 macOS 27.0.1에서 확인한 것을 그대로 쓴다. Windows에서는 아직 확인하지 못했다.
-// - 접속 정보 파일 %USERPROFILE%\.gemini\antigravity\daemon\*.json(pid·httpsPort·httpPort·csrfToken)은
-//   Windows용 Antigravity 2.38의 외부 보고(2026-12)를 근거로 만들었다.
+// 요청 형식은 macOS 27.0.1에서 확인했고, Windows 11(10.0.26300)에서도 같은 요청으로 한도를 읽었다(2026-12-18).
+// - 접속 정보 파일 %USERPROFILE%\.gemini\antigravity\daemon\hub_<포트>.json(pid·httpsPort·httpPort·lsVersion·csrfToken)은
+//   Windows 11에서 확인했다(2026-12-18). 명령줄에는 --csrf_token이 없어 이 파일로 접속한다.
 // - 다른 프로세스의 명령줄은 문서에 없는 NtQueryInformationProcess(ProcessCommandLineInformation = 60)로 읽는다
 //   (Windows 8.1부터 있는 값. 같은 사용자의 프로세스만 읽힌다).
 using System.Buffers.Binary;
@@ -225,14 +225,21 @@ public static class AntigravityQuota
             .ThenBy(address => address.Host, StringComparer.Ordinal)
             .ToList();
 
-    /// <summary><c>%USERPROFILE%\.gemini\antigravity\daemon\*.json</c>. 읽기만 한다.</summary>
+    /// <summary>
+    /// <c>%USERPROFILE%\.gemini\antigravity\daemon\*.json</c>. 읽기만 한다.
+    /// Antigravity는 끝날 때 이 파일을 지우지 않아 몇 주 치(Windows 2.38에서 140개 넘게)가 쌓이고,
+    /// 프로세스 번호가 다시 쓰이면 같은 번호의 파일이 여럿일 수 있다. 그때는 가장 최근에 쓴 파일을 쓴다.
+    /// </summary>
     private static Dictionary<int, DaemonEntry> DaemonEntries()
     {
         var entries = new Dictionary<int, DaemonEntry>();
-        string[] files;
+        List<FileInfo> files;
         try
         {
-            files = Directory.GetFiles(Path.Combine(UserPaths.Home, ".gemini", "antigravity", "daemon"), "*.json");
+            files = new DirectoryInfo(Path.Combine(UserPaths.Home, ".gemini", "antigravity", "daemon"))
+                .EnumerateFiles("*.json")
+                .OrderBy(file => file.LastWriteTimeUtc)
+                .ToList();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -240,7 +247,7 @@ public static class AntigravityQuota
         }
         foreach (var file in files)
         {
-            if (SharedFile.ReadAllBytes(file) is { } data && ParseDaemon(data) is { } entry) entries[entry.Pid] = entry;
+            if (SharedFile.ReadAllBytes(file.FullName) is { } data && ParseDaemon(data) is { } entry) entries[entry.Pid] = entry;
         }
         return entries;
     }

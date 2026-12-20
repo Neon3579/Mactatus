@@ -1,8 +1,11 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Mactatus.App.Interop;
+using Mactatus.App.Island;
+using Mactatus.App.Island.Modules;
 using Mactatus.App.Metrics;
 using Mactatus.App.Services;
 using Mactatus.App.Tray;
@@ -18,8 +21,8 @@ using Mactatus.Core.Usage.Gemini;
 namespace Mactatus.App;
 
 /// <summary>
-/// 알림 영역 앱. AI 사용량 아이콘(①)과 시스템 리소스 아이콘(②)을 알림 영역에 두고,
-/// 누르면 작업 표시줄 위에 창을 띄운다.
+/// 알림 영역 앱. AI 사용량 아이콘(①)과 시스템 리소스 아이콘(②)을 알림 영역에 두고 누르면 작업 표시줄 위에 창을 띄운다.
+/// 화면 위쪽 가운데의 다이나믹 아일랜드(④)에는 사용량·시스템 요약과 음악·다운로드·파일 트레이 등 맥 노치 허브 기능을 모은다.
 /// </summary>
 public partial class App : Application
 {
@@ -41,6 +44,18 @@ public partial class App : Application
     private FlyoutWindow? systemFlyout;
     private SettingsWindow? settingsWindow;
     private ContextMenu? menu;
+    private IslandController? island;
+    private OverviewModule? overviewModule;
+    private UsageModule? usageModule;
+    private SystemModule? systemModule;
+    private MediaModule? mediaModule;
+    private DownloadsModule? downloadsModule;
+    private FileTrayModule? fileTrayModule;
+    private ScreenshotsModule? screenshotsModule;
+    private ClipboardModule? clipboardModule;
+    private BluetoothModule? bluetoothModule;
+    private StatusModule? statusModule;
+    private bool islandSystemDetail;
     private DispatcherTimer? clock;
     private DispatcherTimer? appearanceTimer;
     private TrayIconRenderer.Look look;
@@ -79,7 +94,21 @@ public partial class App : Application
             return;
         }
 
+        ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
         StartTray(forceDetail: args.Contains("--metrics-detail"));
+    }
+
+    /// <summary>
+    /// 밖에서 큐로 보낸(PostMessage) WM_CLOSE는 어느 창에 오든 앱을 끄라는 요청으로 받는다.
+    /// Windows의 taskkill(/f 없이)은 숨은 메시지 창이 아니라 WPF 내부 창(MediaContextNotificationWindow)에 보내서,
+    /// 그대로 두면 그 창만 없어지고 앱은 망가진 채 남는다(Windows 11 10.0.26300에서 확인).
+    /// Alt+F4·Window.Close()의 WM_CLOSE는 SendMessage라 여기로 오지 않는다.
+    /// </summary>
+    private void OnThreadMessage(ref MSG message, ref bool handled)
+    {
+        if (handled || message.message != Native.WM_CLOSE) return;
+        handled = true;
+        Dispatcher.BeginInvoke(Shutdown);
     }
 
     private void StartTray(bool forceDetail)
@@ -145,8 +174,9 @@ public partial class App : Application
 
         UpdateUsageIcon(force: true);
         UpdateSystemIcon(force: true);
-        usageIcon.Show();
+        if (settings.UsageIconEnabled) usageIcon.Show();
         if (settings.SystemIconEnabled) systemIcon.Show();
+        if (settings.IslandEnabled) StartIsland();
 
         usage.Start();
         metrics.Start();
@@ -158,6 +188,8 @@ public partial class App : Application
     {
         UpdateUsageIcon();
         if (usageFlyout?.IsVisible == true) usageView?.Update(DateTimeOffset.Now);
+        overviewModule?.Update(usage, metrics?.Latest);
+        usageModule?.Refresh();
     }
 
     private void OnSnapshotReceived(UsageSnapshot snapshot)
@@ -167,8 +199,11 @@ public partial class App : Application
         if (alerts.Count == 0) return;
         // 리셋 알림만 있으면 정보, 한도 알림이 있으면 경고 아이콘
         var warning = alerts.Any(alert => !alert.Id.EndsWith(".reset", StringComparison.Ordinal));
-        if (alerts.Count == 1) usageIcon.ShowBalloon(alerts[0].Title, alerts[0].Body, warning);
-        else usageIcon.ShowBalloon($"한도 알림 {alerts.Count}개", string.Join("\n", alerts.Select(alert => alert.Title)), warning);
+        var title = alerts.Count == 1 ? alerts[0].Title : $"한도 알림 {alerts.Count}개";
+        var body = alerts.Count == 1 ? alerts[0].Body : string.Join("\n", alerts.Select(alert => alert.Title));
+        // 아일랜드에 잠깐 보여주고, 알림 영역 아이콘이 있으면 Windows 알림도 보낸다(방해 금지 중에는 Windows가 조용히 넘긴다)
+        if (island is { IsHidden: false }) usageModule?.ShowAlert(title, body, warning);
+        if (settings.UsageIconEnabled) usageIcon.ShowBalloon(title, body, warning);
     }
 
     private void ToggleUsage(Native.RECT icon)
@@ -238,6 +273,8 @@ public partial class App : Application
     {
         UpdateSystemIcon();
         if (systemFlyout?.IsVisible == true) UpdateSystemView();
+        overviewModule?.Update(usage, metrics?.Latest);
+        if (metrics is not null && settings is not null) systemModule?.Update(metrics.Latest, metrics.History, settings.ProcessCount);
     }
 
     private void ToggleSystem(Native.RECT icon)
@@ -251,8 +288,15 @@ public partial class App : Application
     private void OnSystemFlyoutVisibility()
     {
         if (systemFlyout is null || metrics is null) return;
-        metrics.Detailed = systemFlyout.IsVisible || forceDetail;
+        UpdateDetail();
         if (systemFlyout.IsVisible) UpdateSystemView();
+    }
+
+    /// <summary>시스템 창이나 아일랜드의 시스템 탭이 보이는 동안만 1초마다 자세히 잰다.</summary>
+    private void UpdateDetail()
+    {
+        if (metrics is null) return;
+        metrics.Detailed = forceDetail || systemFlyout?.IsVisible == true || islandSystemDetail;
     }
 
     private void UpdateSystemView()
@@ -290,9 +334,110 @@ public partial class App : Application
         return parts.Count == 0 ? "시스템 리소스" : "시스템 리소스\n" + string.Join(" · ", parts);
     }
 
+    // 다이나믹 아일랜드
+
+    private void StartIsland()
+    {
+        if (island is not null || settings is null) return;
+        island = new IslandController(BuildMenu)
+        {
+            HoverExpand = settings.IslandHoverExpand,
+            HideInFullScreen = settings.IslandHideInFullScreen,
+        };
+        island.SettingsRequested += () => OpenSettings(SettingsView.Page.Island);
+        island.SetModules(BuildModules());
+        overviewModule?.Update(usage, metrics?.Latest);
+        island.Show();
+    }
+
+    private void StopIsland()
+    {
+        if (island is null) return;
+        island.Dispose();
+        island = null;
+        overviewModule = null;
+        usageModule = null;
+        systemModule = null;
+        mediaModule = null;
+        downloadsModule = null;
+        fileTrayModule = null;
+        screenshotsModule = null;
+        clipboardModule = null;
+        bluetoothModule = null;
+        statusModule = null;
+        islandSystemDetail = false;
+        UpdateDetail();
+    }
+
+    /// <summary>설정에서 켠 모듈 목록(이미 있는 모듈은 그대로 쓴다). 꺼진 모듈은 아일랜드가 정리한다.</summary>
+    private List<IslandModule> BuildModules()
+    {
+        var list = new List<IslandModule>();
+        if (settings is null || usage is null || metrics is null) return list;
+
+        usageModule ??= new UsageModule(usage);
+        if (systemModule is null)
+        {
+            systemModule = new SystemModule();
+            systemModule.DetailChanged += visible =>
+            {
+                islandSystemDetail = visible;
+                if (visible && this.metrics is { } store && this.settings is { } current) systemModule?.Prepare(store.Latest, store.History, current.ProcessCount);
+                UpdateDetail();
+            };
+            systemModule.TaskManagerRequested += () =>
+            {
+                island?.Collapse();
+                Shell.Open("taskmgr.exe");
+            };
+        }
+        overviewModule ??= new OverviewModule(usageModule, systemModule);
+
+        list.Add(overviewModule);
+        list.Add(usageModule);
+        list.Add(systemModule);
+
+        // 맥 버전 노치 기능. 꺼진 모듈은 아일랜드가 정리하므로 여기서는 잊기만 한다.
+        // 하나가 시작하지 못해도 나머지는 뜨게 한다(그 기능만 빠진다).
+        var window = messages;
+        mediaModule = Keep(settings.MediaEnabled, mediaModule, () => new MediaModule());
+        downloadsModule = Keep(settings.DownloadsEnabled, downloadsModule, () => new DownloadsModule());
+        fileTrayModule = Keep(settings.FileTrayEnabled, fileTrayModule, () => new FileTrayModule(settings.FileTrayKeepsCopies, settings.FileTrayClearHours));
+        screenshotsModule = Keep(settings.ScreenshotsEnabled, screenshotsModule, () => new ScreenshotsModule());
+        clipboardModule = Keep(settings.ClipboardEnabled && window is not null, clipboardModule, () => new ClipboardModule(window!, settings.ClipboardLimit));
+        bluetoothModule = Keep(settings.BluetoothEnabled && window is not null, bluetoothModule, () => new BluetoothModule(window!));
+        statusModule = Keep(settings.StatusEnabled && window is not null, statusModule, () => new StatusModule(window!, settings.StatusVolume));
+        IslandModule?[] features = [mediaModule, downloadsModule, fileTrayModule, screenshotsModule, clipboardModule, bluetoothModule, statusModule];
+        list.AddRange(features.OfType<IslandModule>());
+        return list;
+    }
+
+    /// <summary>켜져 있으면 있던 모듈을 그대로 쓰거나 새로 만들고, 꺼져 있으면 null.</summary>
+    private static T? Keep<T>(bool enabled, T? existing, Func<T> make) where T : IslandModule
+    {
+        if (!enabled) return null;
+        if (existing is not null) return existing;
+        try
+        {
+            return make();
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            Log.Error("island", $"{typeof(T).Name}을 시작하지 못했어요: {error.GetType().Name}");
+            return null;
+        }
+    }
+
+    /// <summary>설정의 "기록 모두 지우기". 클립보드 기능이 꺼져 있어도 저장된 기록을 지운다.</summary>
+    private void ClearClipboardHistory()
+    {
+        if (clipboardModule is not null) clipboardModule.ClearAll();
+        else _ = Task.Run(ClipboardModule.DeleteStored);
+    }
+
     // 공통
 
-    /// <summary>오른쪽 클릭 메뉴(두 아이콘이 같이 쓴다).</summary>
+    /// <summary>오른쪽 클릭 메뉴(두 아이콘과 아일랜드가 같이 쓴다).</summary>
     private void ShowMenu()
     {
         if (messages is null) return;
@@ -315,6 +460,7 @@ public partial class App : Application
         }
 
         var result = new ContextMenu();
+        if (settings?.IslandEnabled == true) result.Items.Add(Item("다이나믹 아일랜드 펼치기", () => island?.OpenWithKeyboard()));
         result.Items.Add(Item("지금 새로 고침", () => _ = usage?.RefreshAsync(force: true)));
         result.Items.Add(Item("설정…", () => OpenSettings(SettingsView.Page.General)));
         result.Items.Add(new Separator());
@@ -331,6 +477,7 @@ public partial class App : Application
         {
             settingsWindow = new SettingsWindow(settings, page);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
+            settingsWindow.View.ClearClipboardRequested += ClearClipboardHistory;
             settingsWindow.Show();
         }
         else
@@ -358,6 +505,50 @@ public partial class App : Application
             case nameof(AppSettings.UsageIconStyle):
                 UpdateUsageIcon(force: true);
                 break;
+            case nameof(AppSettings.UsageIconEnabled):
+                if (settings.UsageIconEnabled)
+                {
+                    UpdateUsageIcon(force: true);
+                    usageIcon?.Show();
+                }
+                else
+                {
+                    usageFlyout?.HideFlyout();
+                    usageIcon?.Hide();
+                }
+                break;
+            case nameof(AppSettings.IslandEnabled):
+                menu = null;
+                if (settings.IslandEnabled) StartIsland();
+                else StopIsland();
+                break;
+            case nameof(AppSettings.IslandHoverExpand):
+                if (island is not null) island.HoverExpand = settings.IslandHoverExpand;
+                break;
+            case nameof(AppSettings.IslandHideInFullScreen):
+                if (island is not null) island.HideInFullScreen = settings.IslandHideInFullScreen;
+                break;
+            case nameof(AppSettings.MediaEnabled):
+            case nameof(AppSettings.DownloadsEnabled):
+            case nameof(AppSettings.FileTrayEnabled):
+            case nameof(AppSettings.ScreenshotsEnabled):
+            case nameof(AppSettings.ClipboardEnabled):
+            case nameof(AppSettings.BluetoothEnabled):
+            case nameof(AppSettings.StatusEnabled):
+                if (island is not null) island.SetModules(BuildModules());
+                break;
+            case nameof(AppSettings.FileTrayKeepsCopies):
+                if (fileTrayModule is not null) fileTrayModule.KeepsCopies = settings.FileTrayKeepsCopies;
+                break;
+            case nameof(AppSettings.FileTrayClearHours):
+                if (fileTrayModule is not null) fileTrayModule.ClearHours = settings.FileTrayClearHours;
+                break;
+            case nameof(AppSettings.ClipboardLimit):
+                if (clipboardModule is not null) clipboardModule.Limit = settings.ClipboardLimit;
+                break;
+            case nameof(AppSettings.StatusVolume):
+                if (statusModule is not null) statusModule.ShowsVolume = settings.StatusVolume;
+                break;
             case nameof(AppSettings.SystemIconEnabled):
                 metrics.IconVisible = settings.SystemIconEnabled;
                 if (settings.SystemIconEnabled)
@@ -377,6 +568,7 @@ public partial class App : Application
             case nameof(AppSettings.ProcessCount):
                 metrics.ProcessLimit = settings.ProcessCount;
                 if (systemFlyout?.IsVisible == true) UpdateSystemView();
+                systemModule?.Update(metrics.Latest, metrics.History, settings.ProcessCount);
                 break;
         }
     }
@@ -391,6 +583,7 @@ public partial class App : Application
             usage.Stop();
             usageFlyout?.HideFlyout();
             systemFlyout?.HideFlyout();
+            island?.Collapse();
         }
         else
         {
@@ -411,6 +604,8 @@ public partial class App : Application
                 iconSize = TrayIconRenderer.IconSize();
                 UpdateUsageIcon(force: true);
                 UpdateSystemIcon(force: true);
+                // 해상도·배율·작업 표시줄 위치가 바뀌었을 수 있다
+                island?.Reposition();
             };
         }
         appearanceTimer.Stop();
@@ -468,8 +663,10 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         clock?.Stop();
         appearanceTimer?.Stop();
+        StopIsland();
         usage?.Stop();
         metrics?.Dispose();
         usageIcon?.Dispose();

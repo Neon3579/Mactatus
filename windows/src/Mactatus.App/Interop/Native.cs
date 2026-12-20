@@ -18,14 +18,22 @@ internal static unsafe partial class Native
     public const int WM_USER = 0x0400;
     public const int WM_APP = 0x8000;
 
+    public const int WM_INPUT = 0x00FF;
+    public const int WM_DEVICECHANGE = 0x0219;
+    public const int WM_CLIPBOARDUPDATE = 0x031D;
+
     public const int WTS_SESSION_LOCK = 0x7;
     public const int WTS_SESSION_UNLOCK = 0x8;
     public const int PBT_APMSUSPEND = 0x4;
+    public const int PBT_APMPOWERSTATUSCHANGE = 0xA;
     public const int PBT_APMRESUMEAUTOMATIC = 0x12;
     public const int PBT_POWERSETTINGCHANGE = 0x8013;
 
     /// <summary>모니터가 켜짐(1)·꺼짐(0)·어두워짐(2).</summary>
     public static readonly Guid GUID_CONSOLE_DISPLAY_STATE = new("6FE69556-704A-47A0-8F24-C28D936FDA47");
+
+    /// <summary>에너지 절약이 켜짐(1)·꺼짐(0).</summary>
+    public static readonly Guid GUID_POWER_SAVING_STATUS = new("E00958C0-C213-4ACE-AC77-FECCED2EEEA5");
 
     // 알림 영역 아이콘
     public const int NIM_ADD = 0;
@@ -49,6 +57,23 @@ internal static unsafe partial class Native
     public const int GWL_EXSTYLE = -20;
     public const long WS_EX_TOOLWINDOW = 0x80;
     public const long WS_EX_APPWINDOW = 0x40000;
+    public const long WS_EX_NOACTIVATE = 0x08000000;
+    public const int GWL_STYLE = -16;
+    public const long WS_CAPTION = 0x00C00000;
+    public const long WS_MAXIMIZE = 0x01000000;
+    public const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    public const int DWMWA_CLOAKED = 14;
+
+    // 앱바(전체 화면 앱 알림만 받는다. 자리는 차지하지 않는다)
+    public const int ABM_NEW = 0;
+    public const int ABM_REMOVE = 1;
+    public const int ABN_FULLSCREENAPP = 2;
+
+    // 창 이벤트 훅
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    public const uint WINEVENT_OUTOFCONTEXT = 0;
+    public const uint WINEVENT_SKIPOWNPROCESS = 2;
     public const uint SWP_NOSIZE = 0x1;
     public const uint SWP_NOZORDER = 0x4;
     public const uint SWP_NOACTIVATE = 0x10;
@@ -281,6 +306,121 @@ internal static unsafe partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool UnregisterPowerSettingNotification(nint handle);
 
+    [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    public static partial int GetClassName(nint hwnd, char* buffer, int capacity);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsZoomed(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint SetWinEventHook(uint eventMin, uint eventMax, nint module,
+        delegate* unmanaged<nint, uint, nint, int, int, uint, uint, void> callback, uint processId, uint threadId, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWinEvent(nint hook);
+
+    [LibraryImport("user32.dll")]
+    public static partial short GetKeyState(int key);
+
+    public const int VK_CAPITAL = 0x14;
+
+    // 클립보드
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AddClipboardFormatListener(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RemoveClipboardFormatListener(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetClipboardSequenceNumber();
+
+    // 키보드 원시 입력(Caps Lock만 본다)
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTDEVICE
+    {
+        public ushort UsagePage;
+        public ushort Usage;
+        public uint Flags;
+        public nint Target;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWINPUTHEADER
+    {
+        public uint Type;
+        public uint Size;
+        public nint Device;
+        public nint WParam;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RAWKEYBOARD
+    {
+        public ushort MakeCode;
+        public ushort Flags;
+        public ushort Reserved;
+        public ushort VKey;
+        public uint Message;
+        public uint ExtraInformation;
+    }
+
+    public const uint RIDEV_REMOVE = 0x1;
+    public const uint RIDEV_INPUTSINK = 0x100;
+    public const uint RID_INPUT = 0x10000003;
+    public const uint RIM_TYPEKEYBOARD = 1;
+    public const ushort RI_KEY_BREAK = 1;
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool RegisterRawInputDevices(RAWINPUTDEVICE* devices, uint count, uint size);
+
+    [LibraryImport("user32.dll")]
+    public static partial uint GetRawInputData(nint input, uint command, void* data, ref uint size, uint headerSize);
+
+    // 장치 알림(블루투스 연결)
+
+    [LibraryImport("user32.dll", EntryPoint = "RegisterDeviceNotificationW", SetLastError = true)]
+    public static partial nint RegisterDeviceNotification(nint recipient, void* filter, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnregisterDeviceNotification(nint handle);
+
+    public const int DBT_CUSTOMEVENT = 0x8006;
+    public const int DBT_DEVTYP_HANDLE = 6;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DEV_BROADCAST_HANDLE
+    {
+        public int Size;
+        public int DeviceType;
+        public int Reserved;
+        public nint Handle;
+        public nint DeviceNotify;
+        public Guid EventGuid;
+        public int NameOffset;
+        public byte Data;
+    }
+
     // shell32
 
     [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")]
@@ -296,6 +436,51 @@ internal static unsafe partial class Native
     public const uint SHGFI_ICON = 0x100;
     public const uint SHGFI_SMALLICON = 0x1;
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct APPBARDATA
+    {
+        public int cbSize;
+        public nint hWnd;
+        public uint uCallbackMessage;
+        public uint uEdge;
+        public RECT rc;
+        public nint lParam;
+    }
+
+    [LibraryImport("shell32.dll")]
+    public static partial nuint SHAppBarMessage(int message, ref APPBARDATA data);
+
+    public static readonly Guid FOLDERID_Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
+    public static readonly Guid FOLDERID_Screenshots = new("B7BEDE81-DF94-4682-A7D8-57A52620B86F");
+
+    [LibraryImport("shell32.dll")]
+    public static partial int SHGetKnownFolderPath(in Guid folder, uint flags, nint token, out char* path);
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int SHCreateItemFromParsingName(string path, nint bindContext, in Guid iid, out nint item);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SHFILEOPSTRUCTW
+    {
+        public nint hwnd;
+        public uint wFunc;
+        public char* pFrom;
+        public char* pTo;
+        public ushort fFlags;
+        public int fAnyOperationsAborted;
+        public nint hNameMappings;
+        public char* lpszProgressTitle;
+    }
+
+    public const uint FO_DELETE = 3;
+    public const ushort FOF_SILENT = 0x4;
+    public const ushort FOF_NOCONFIRMATION = 0x10;
+    public const ushort FOF_ALLOWUNDO = 0x40;
+    public const ushort FOF_NOERRORUI = 0x400;
+
+    [LibraryImport("shell32.dll", EntryPoint = "SHFileOperationW")]
+    public static partial int SHFileOperation(ref SHFILEOPSTRUCTW operation);
+
     // gdi32
 
     [LibraryImport("gdi32.dll")]
@@ -308,10 +493,33 @@ internal static unsafe partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool DeleteObject(nint handle);
 
+    /// <summary>DIBSECTION(64비트에서 104바이트): BITMAP(32) · BITMAPINFOHEADER(40) · 나머지.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DIBSECTION
+    {
+        public int bmType;
+        public int bmWidth;
+        public int bmHeight;
+        public int bmWidthBytes;
+        public ushort bmPlanes;
+        public ushort bmBitsPixel;
+        public void* bmBits;
+        public BITMAPINFOHEADER dsBmih;
+        public fixed uint dsBitfields[3];
+        public nint dshSection;
+        public uint dsOffset;
+    }
+
+    [LibraryImport("gdi32.dll", EntryPoint = "GetObjectW")]
+    public static partial int GetObject(nint handle, int size, void* buffer);
+
     // dwmapi
 
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+
+    [LibraryImport("dwmapi.dll")]
+    public static partial int DwmGetWindowAttribute(nint hwnd, int attribute, void* value, int size);
 
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmExtendFrameIntoClientArea(nint hwnd, ref MARGINS margins);
@@ -328,6 +536,125 @@ internal static unsafe partial class Native
 
     [LibraryImport("shcore.dll")]
     public static partial int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
+
+    /// <summary>WinRT 스트림(IRandomAccessStream)을 COM IStream으로 읽는다.</summary>
+    [LibraryImport("shcore.dll")]
+    public static partial int CreateStreamOverRandomAccessStream(nint randomAccessStream, in Guid iid, out nint stream);
+
+    // combase(WinRT 기본 호출. 투영 라이브러리 없이 쓴다)
+
+    public const int RO_INIT_MULTITHREADED = 1;
+
+    [LibraryImport("combase.dll")]
+    public static partial int RoInitialize(int type);
+
+    [LibraryImport("combase.dll")]
+    public static partial void RoUninitialize();
+
+    [LibraryImport("combase.dll")]
+    public static partial int RoGetActivationFactory(nint classId, in Guid iid, out nint factory);
+
+    [LibraryImport("combase.dll")]
+    public static partial int WindowsCreateString(char* text, uint length, out nint hstring);
+
+    [LibraryImport("combase.dll")]
+    public static partial int WindowsDeleteString(nint hstring);
+
+    [LibraryImport("combase.dll")]
+    public static partial char* WindowsGetStringRawBuffer(nint hstring, out uint length);
+
+    // ole32(Core Audio 볼륨 알림)
+
+    public const uint CLSCTX_ALL = 0x17;
+
+    [LibraryImport("ole32.dll")]
+    public static partial int CoCreateInstance(in Guid clsid, nint outer, uint context, in Guid iid, out nint instance);
+
+    // crypt32(클립보드 기록 암호화: 이 사용자만 풀 수 있다)
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DATA_BLOB
+    {
+        public int cbData;
+        public byte* pbData;
+    }
+
+    public const int CRYPTPROTECT_UI_FORBIDDEN = 0x1;
+
+    [LibraryImport("crypt32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CryptProtectData(ref DATA_BLOB input, char* description, nint entropy, nint reserved, nint prompt, int flags, out DATA_BLOB output);
+
+    [LibraryImport("crypt32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CryptUnprotectData(ref DATA_BLOB input, char** description, nint entropy, nint reserved, nint prompt, int flags, out DATA_BLOB output);
+
+    [LibraryImport("kernel32.dll")]
+    public static partial nint LocalFree(nint memory);
+
+    // 블루투스(기본 블루투스만. 저전력 기기는 보이지 않는다)
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BLUETOOTH_FIND_RADIO_PARAMS
+    {
+        public int dwSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BLUETOOTH_DEVICE_SEARCH_PARAMS
+    {
+        public int dwSize;
+        public int fReturnAuthenticated;
+        public int fReturnRemembered;
+        public int fReturnUnknown;
+        public int fReturnConnected;
+        public int fIssueInquiry;
+        public byte cTimeoutMultiplier;
+        public nint hRadio;
+    }
+
+    /// <summary>BLUETOOTH_DEVICE_INFO(560바이트).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BLUETOOTH_DEVICE_INFO
+    {
+        public int dwSize;
+        public ulong Address;
+        public uint ulClassofDevice;
+        public int fConnected;
+        public int fRemembered;
+        public int fAuthenticated;
+        public fixed ushort stLastSeen[8];
+        public fixed ushort stLastUsed[8];
+        public fixed char szName[248];
+    }
+
+    [LibraryImport("bluetoothapis.dll", SetLastError = true)]
+    public static partial nint BluetoothFindFirstRadio(ref BLUETOOTH_FIND_RADIO_PARAMS parameters, out nint radio);
+
+    [LibraryImport("bluetoothapis.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool BluetoothFindRadioClose(nint find);
+
+    [LibraryImport("bluetoothapis.dll", SetLastError = true)]
+    public static partial nint BluetoothFindFirstDevice(ref BLUETOOTH_DEVICE_SEARCH_PARAMS parameters, ref BLUETOOTH_DEVICE_INFO info);
+
+    [LibraryImport("bluetoothapis.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool BluetoothFindNextDevice(nint find, ref BLUETOOTH_DEVICE_INFO info);
+
+    [LibraryImport("bluetoothapis.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool BluetoothFindDeviceClose(nint find);
+
+    [LibraryImport("bluetoothapis.dll")]
+    public static partial int BluetoothGetDeviceInfo(nint radio, ref BLUETOOTH_DEVICE_INFO info);
+
+    /// <summary>블루투스 연결·끊김(HCI 이벤트) 알림.</summary>
+    public static readonly Guid GUID_BLUETOOTH_HCI_EVENT = new("FC240062-1541-49BE-B463-84C4DCD7BF7F");
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool CloseHandle(nint handle);
 
     // kernel32
 
@@ -415,6 +742,40 @@ internal static unsafe partial class Native
     [LibraryImport("setupapi.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetupDiDestroyDeviceInfoList(nint set);
+
+    /// <summary>분류 없이 열거자(예: "BTHENUM")로 장치 목록을 연다.</summary>
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetClassDevsW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial nint SetupDiGetClassDevsByEnumerator(nint classGuid, string enumerator, nint parent, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SP_DEVINFO_DATA
+    {
+        public int cbSize;
+        public Guid ClassGuid;
+        public uint DevInst;
+        public nuint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DEVPROPKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [LibraryImport("setupapi.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetupDiEnumDeviceInfo(nint set, int index, ref SP_DEVINFO_DATA data);
+
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInstanceIdW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetupDiGetDeviceInstanceId(nint set, ref SP_DEVINFO_DATA data, char* buffer, int capacity, out int required);
+
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDevicePropertyW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetupDiGetDeviceProperty(nint set, ref SP_DEVINFO_DATA data, in DEVPROPKEY key, out uint type, void* buffer, int size, out int required, uint flags);
+
+    public const uint DIGCF_ALLCLASSES = 0x4;
 
     public const uint DIGCF_PRESENT = 0x2;
     public const uint DIGCF_DEVICEINTERFACE = 0x10;

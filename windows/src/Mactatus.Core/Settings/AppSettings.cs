@@ -100,6 +100,44 @@ public sealed class AppSettings
     /// <summary>창에 보여줄 CPU 상위 프로그램 수(0이면 숨김).</summary>
     public int ProcessCount { get => data.ProcessCount; set => Set(data with { ProcessCount = value }); }
 
+    /// <summary>AI 사용량 아이콘을 알림 영역에 보일지(한도 알림 풍선도 이 아이콘으로 보낸다).</summary>
+    public bool UsageIconEnabled { get => data.UsageIconEnabled; set => Set(data with { UsageIconEnabled = value }); }
+
+    // 다이나믹 아일랜드
+
+    /// <summary>화면 위쪽 가운데의 다이나믹 아일랜드를 띄울지.</summary>
+    public bool IslandEnabled { get => data.IslandEnabled; set => Set(data with { IslandEnabled = value }); }
+
+    /// <summary>마우스를 올리면 펼칠지(끄면 눌러야 펼친다).</summary>
+    public bool IslandHoverExpand { get => data.IslandHoverExpand; set => Set(data with { IslandHoverExpand = value }); }
+
+    /// <summary>전체 화면 앱(게임·동영상·발표)이 앞에 있으면 숨길지.</summary>
+    public bool IslandHideInFullScreen { get => data.IslandHideInFullScreen; set => Set(data with { IslandHideInFullScreen = value }); }
+
+    public bool MediaEnabled { get => data.MediaEnabled; set => Set(data with { MediaEnabled = value }); }
+    public bool DownloadsEnabled { get => data.DownloadsEnabled; set => Set(data with { DownloadsEnabled = value }); }
+    public bool FileTrayEnabled { get => data.FileTrayEnabled; set => Set(data with { FileTrayEnabled = value }); }
+
+    /// <summary>파일 트레이에 원본 대신 복사본을 담을지.</summary>
+    public bool FileTrayKeepsCopies { get => data.FileTrayKeepsCopies; set => Set(data with { FileTrayKeepsCopies = value }); }
+
+    /// <summary>담은 지 이 시간이 지나면 트레이에서 뺀다(0이면 안 뺌).</summary>
+    public int FileTrayClearHours { get => data.FileTrayClearHours; set => Set(data with { FileTrayClearHours = value }); }
+
+    public bool ScreenshotsEnabled { get => data.ScreenshotsEnabled; set => Set(data with { ScreenshotsEnabled = value }); }
+    public bool ClipboardEnabled { get => data.ClipboardEnabled; set => Set(data with { ClipboardEnabled = value }); }
+
+    /// <summary>고정하지 않은 클립보드 기록을 몇 개까지 남길지.</summary>
+    public int ClipboardLimit { get => data.ClipboardLimit; set => Set(data with { ClipboardLimit = value }); }
+
+    public bool BluetoothEnabled { get => data.BluetoothEnabled; set => Set(data with { BluetoothEnabled = value }); }
+
+    /// <summary>상태 팝업: 충전·에너지 절약·Caps Lock.</summary>
+    public bool StatusEnabled { get => data.StatusEnabled; set => Set(data with { StatusEnabled = value }); }
+
+    /// <summary>상태 팝업에 볼륨 바뀜도 보일지(Windows 기본 볼륨 창도 함께 뜨므로 기본은 끔).</summary>
+    public bool StatusVolume { get => data.StatusVolume; set => Set(data with { StatusVolume = value }); }
+
     public bool IsEnabled(ProviderId id) => id switch
     {
         ProviderId.Claude => ClaudeEnabled,
@@ -152,6 +190,21 @@ public sealed class AppSettings
         public bool SystemIconEnabled { get; init; } = true;
         public SystemIconStyle SystemIconStyle { get; init; } = SystemIconStyle.Graph;
         public int ProcessCount { get; init; } = 5;
+        public bool UsageIconEnabled { get; init; } = true;
+        public bool IslandEnabled { get; init; } = true;
+        public bool IslandHoverExpand { get; init; } = true;
+        public bool IslandHideInFullScreen { get; init; } = true;
+        public bool MediaEnabled { get; init; } = true;
+        public bool DownloadsEnabled { get; init; } = true;
+        public bool FileTrayEnabled { get; init; } = true;
+        public bool FileTrayKeepsCopies { get; init; }
+        public int FileTrayClearHours { get; init; } = 24;
+        public bool ScreenshotsEnabled { get; init; } = true;
+        public bool ClipboardEnabled { get; init; } = true;
+        public int ClipboardLimit { get; init; } = 50;
+        public bool BluetoothEnabled { get; init; } = true;
+        public bool StatusEnabled { get; init; } = true;
+        public bool StatusVolume { get; init; }
 
         /// <summary>범위를 벗어난 값(손으로 고친 파일 등)을 바로잡는다.</summary>
         public Data Normalized() => this with
@@ -160,6 +213,8 @@ public sealed class AppSettings
             WarnPercent = Math.Clamp(WarnPercent, 50, 95),
             CriticalPercent = Math.Clamp(CriticalPercent, 60, 100),
             ProcessCount = Math.Clamp(ProcessCount, 0, 10),
+            FileTrayClearHours = Math.Clamp(FileTrayClearHours, 0, 24 * 7),
+            ClipboardLimit = Math.Clamp(ClipboardLimit, 10, 200),
             UsageIconStyle = Enum.IsDefined(UsageIconStyle) ? UsageIconStyle : UsageIconStyle.Gauge,
             SystemIconStyle = Enum.IsDefined(SystemIconStyle) ? SystemIconStyle : SystemIconStyle.Graph,
         };

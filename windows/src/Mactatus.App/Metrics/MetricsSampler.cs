@@ -21,13 +21,11 @@ internal sealed unsafe class MetricsSampler : IDisposable
     private const string GpuUtilization = @"\GPU Engine(*)\Utilization Percentage";
 
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
-    private static readonly TimeSpan BatteryDetailInterval = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan VolumeLabelInterval = TimeSpan.FromMinutes(1);
 
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly PdhQuery? cpu = PdhQuery.Open(CpuUtility, CpuPrivileged);
     private SystemTimes? lastTimes;
-    private readonly Dictionary<(int Group, int Number), CoreKind> coreKinds = ReadCoreKinds();
+    private readonly Dictionary<(int Group, int Number), CoreTopology> topology = ReadTopology();
     private readonly ProcessCpuTracker processTracker = new();
     private readonly ProcessNames processNames = new();
     private readonly NetworkMeter network = new();
@@ -39,10 +37,11 @@ internal sealed unsafe class MetricsSampler : IDisposable
     private byte* processBuffer;
     private int processBufferSize;
 
+    // 배터리 상세(장치에 직접 묻기)는 10초, 볼륨 이름은 1분마다만 다시 읽는다
+    private readonly Refresher batteryDetailTimer = new(TimeSpan.FromSeconds(10));
+    private readonly Refresher volumeLabelTimer = new(TimeSpan.FromMinutes(1));
     private BatteryDetails.Reading? batteryDetail;
-    private TimeSpan batteryDetailAt = TimeSpan.MinValue;
     private string? volumeLabel;
-    private TimeSpan volumeLabelAt = TimeSpan.MinValue;
 
     /// <summary>
     /// 비율(CPU 시간 차이·초당 바이트)의 기준점만 잡는다. 오래 쉬었다가 자세히 재기 시작할 때 부르고,
@@ -94,12 +93,12 @@ internal sealed unsafe class MetricsSampler : IDisposable
         lastTimes = Native.GetSystemTimes(out var idle, out var kernel, out var user) ? new SystemTimes(idle, kernel, user) : null;
 
         if (cpu is not null && cpu.Collect() && cpu.Read(CpuUtility) is { } utility
-            && CpuMath.Reading(utility, cpu.Read(CpuPrivileged), coreKinds) is { } reading)
+            && CpuMath.Reading(utility, cpu.Read(CpuPrivileged), topology) is { } reading)
             return reading;
         return previousTimes is { } before && lastTimes is { } after ? CpuMath.Reading(before, after) : null;
     }
 
-    private static Dictionary<(int Group, int Number), CoreKind> ReadCoreKinds()
+    private static Dictionary<(int Group, int Number), CoreTopology> ReadTopology()
     {
         var length = 0;
         Native.GetLogicalProcessorInformationEx(ProcessorTopology.RelationProcessorCore, null, ref length);
@@ -150,13 +149,12 @@ internal sealed unsafe class MetricsSampler : IDisposable
             if (string.IsNullOrEmpty(root)) return null;
             var drive = new DriveInfo(root);
             if (!drive.IsReady) return null;
-            if (volumeLabel is null || clock.Elapsed - volumeLabelAt > VolumeLabelInterval)
+            if (volumeLabelTimer.IsDue(clock.Elapsed) || volumeLabel is null)
             {
                 var letter = root.TrimEnd('\\');
                 var label = drive.VolumeLabel;
                 // 탐색기처럼 이름이 없으면 "로컬 디스크 (C:)"
                 volumeLabel = string.IsNullOrWhiteSpace(label) ? $"로컬 디스크 ({letter})" : $"{label} ({letter})";
-                volumeLabelAt = clock.Elapsed;
             }
             return new DiskReading(volumeLabel, drive.TotalSize, drive.AvailableFreeSpace,
                 query?.ReadSingle(DiskRead) ?? 0, query?.ReadSingle(DiskWrite) ?? 0);
@@ -172,9 +170,8 @@ internal sealed unsafe class MetricsSampler : IDisposable
     private BatteryReading? SampleBattery()
     {
         if (BatteryDetails.Basic() is not { } basic) return null;
-        if (clock.Elapsed - batteryDetailAt >= BatteryDetailInterval)
+        if (batteryDetailTimer.IsDue(clock.Elapsed))
         {
-            batteryDetailAt = clock.Elapsed;
             try
             {
                 batteryDetail = BatteryDetails.Read();

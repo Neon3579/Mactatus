@@ -21,7 +21,7 @@ public sealed class UsageAlertPlanner
     {
         if (!settings.Enabled) return [];
         var alerts = new List<UsageAlert>();
-        var service = snapshot.Provider.DisplayName();
+        var service = ServiceName(snapshot);
         foreach (var window in snapshot.Windows)
         {
             var key = $"{snapshot.Provider.Key()}.{window.Id}";
@@ -46,4 +46,12 @@ public sealed class UsageAlertPlanner
         }
         return alerts;
     }
+
+    /// <summary>
+    /// 알림 제목 앞의 서비스 이름. Antigravity에서 읽은 Gemini 한도는 창 이름에 모델 이름이 이미 들어 있어서
+    /// ("Gemini · 주간", "Claude·GPT · 주간") 서비스 이름을 Gemini로 붙이면 "Gemini Gemini · 주간"처럼 겹치거나
+    /// Claude 한도가 Gemini 것처럼 읽힌다. 그래서 실제로 읽은 곳(Antigravity)을 붙인다.
+    /// </summary>
+    public static string ServiceName(UsageSnapshot snapshot) =>
+        snapshot.Provider == ProviderId.Gemini && snapshot.Source == "Antigravity" ? snapshot.Source : snapshot.Provider.DisplayName();
 }

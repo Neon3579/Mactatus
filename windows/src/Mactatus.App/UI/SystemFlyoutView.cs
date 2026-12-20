@@ -233,7 +233,7 @@ internal sealed class SystemFlyoutView : Border
         }
     }
 
-    private static string BatteryState(BatteryReading battery)
+    internal static string BatteryState(BatteryReading battery)
     {
         var state = battery.IsCharging ? "충전 중"
             : battery.OnAC ? "전원 연결됨"
@@ -242,7 +242,7 @@ internal sealed class SystemFlyoutView : Border
         return battery.BatterySaver ? $"{state} · 에너지 절약" : state;
     }
 
-    private static IEnumerable<string> BatteryDetails(BatteryReading battery)
+    internal static IEnumerable<string> BatteryDetails(BatteryReading battery)
     {
         if (battery.Health is { } health) yield return $"최대 용량 {MetricsFormat.Percent(health)}";
         if (battery.CycleCount is { } cycles) yield return $"충전 {cycles}회";
@@ -263,7 +263,7 @@ internal sealed class SystemFlyoutView : Border
     }
 
     /// <summary>카드 제목 줄: 이름 · 보조 설명 · 값(오른쪽).</summary>
-    private static DockPanel Header(string title, out TextBlock detail, out TextBlock value)
+    internal static DockPanel Header(string title, out TextBlock detail, out TextBlock value)
     {
         var panel = new DockPanel { LastChildFill = true };
         value = Theme.Number("", Theme.Body, strong: true);
@@ -284,7 +284,7 @@ internal sealed class SystemFlyoutView : Border
         return panel;
     }
 
-    private static StackPanel Arrow(string glyph, TextBlock value, string name)
+    internal static StackPanel Arrow(string glyph, TextBlock value, string name)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         var icon = Theme.Glyph(glyph, 12, Theme.TextSecondary);
@@ -296,7 +296,7 @@ internal sealed class SystemFlyoutView : Border
     }
 
     /// <summary>CPU를 많이 쓰는 프로그램 한 줄(아이콘 · 이름 · 사용률).</summary>
-    private sealed class ProcessRow
+    internal sealed class ProcessRow
     {
         private readonly Image icon = new() { Width = 16, Height = 16, Margin = new Thickness(0, 0, 8, 0) };
         private readonly TextBlock fallback = Theme.Glyph(Theme.GlyphApp, 14, Theme.TextSecondary);

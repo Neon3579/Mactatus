@@ -22,20 +22,22 @@ public static class CpuMath
     }
 
     /// <summary>
-    /// 카운터 값(%)으로 CPU 사용률을 만든다. 효율 코어와 성능 코어는 <paramref name="kinds"/>로 가른다.
+    /// 카운터 값(%)으로 CPU 사용률을 만든다. 효율·성능 코어와 물리 코어 번호는 <paramref name="topology"/>에서 읽는다.
     /// <paramref name="privileged"/>는 <c>% Privileged Utility</c>(커널 모드, 없으면 사용자·시스템을 나누지 않음).
     /// </summary>
     public static CpuReading? Reading(
         IReadOnlyDictionary<string, double> utility,
         IReadOnlyDictionary<string, double>? privileged,
-        IReadOnlyDictionary<(int Group, int Number), CoreKind> kinds)
+        IReadOnlyDictionary<(int Group, int Number), CoreTopology> topology)
     {
         var cores = utility
             .Select(pair => (Id: ParseInstance(pair.Key), Value: pair.Value))
             .Where(item => item.Id is not null)
             .OrderBy(item => item.Id!.Value.Group)
             .ThenBy(item => item.Id!.Value.Number)
-            .Select((item, index) => new CoreReading(index, kinds.GetValueOrDefault(item.Id!.Value, CoreKind.Unknown), Fraction(item.Value)))
+            .Select((item, index) => topology.TryGetValue(item.Id!.Value, out var place)
+                ? new CoreReading(index, place.Kind, Fraction(item.Value), place.Core)
+                : new CoreReading(index, CoreKind.Unknown, Fraction(item.Value)))
             .ToList();
         double? totalPercent = utility.TryGetValue("_Total", out var total) ? total
             : cores.Count > 0 ? cores.Average(core => core.Usage) * 100
@@ -100,9 +102,13 @@ public static partial class GpuMath
     private static partial Regex Engine();
 }
 
+/// <summary>논리 프로세서가 속한 물리 코어(나온 차례대로 0부터 매긴 번호)와 그 코어의 종류.</summary>
+public readonly record struct CoreTopology(CoreKind Kind, int Core);
+
 /// <summary>
-/// <c>GetLogicalProcessorInformationEx(RelationProcessorCore)</c> 결과에서 코어 종류를 읽는다.
-/// EfficiencyClass가 클수록 성능 코어다. 모든 코어가 같으면(하이브리드가 아니면) 종류를 나누지 않는다.
+/// <c>GetLogicalProcessorInformationEx(RelationProcessorCore)</c> 결과에서 코어 배치를 읽는다.
+/// 항목 하나가 물리 코어 하나이고(SMT면 논리 프로세서 2개), EfficiencyClass가 클수록 성능 코어다.
+/// 모든 코어가 같으면(하이브리드가 아니면) 종류를 나누지 않는다.
 /// </summary>
 public static class ProcessorTopology
 {
@@ -116,9 +122,10 @@ public static class ProcessorTopology
     private const int GroupMaskOffset = 32;
     private const int GroupAffinitySize = 16;
 
-    public static Dictionary<(int Group, int Number), CoreKind> Parse(ReadOnlySpan<byte> buffer)
+    public static Dictionary<(int Group, int Number), CoreTopology> Parse(ReadOnlySpan<byte> buffer)
     {
-        var classes = new Dictionary<(int Group, int Number), byte>();
+        var places = new Dictionary<(int Group, int Number), (byte Efficiency, int Core)>();
+        var core = 0;
         var offset = 0;
         while (offset + GroupMaskOffset <= buffer.Length)
         {
@@ -137,17 +144,20 @@ public static class ProcessorTopology
                     var group = BinaryPrimitives.ReadUInt16LittleEndian(buffer[(affinity + 8)..]);
                     for (var bit = 0; bit < 64; bit++)
                     {
-                        if (((mask >> bit) & 1) != 0) classes[(group, bit)] = efficiency;
+                        if (((mask >> bit) & 1) != 0) places[(group, bit)] = (efficiency, core);
                     }
                 }
+                core++;
             }
             offset += size;
         }
-        if (classes.Count == 0) return [];
-        var highest = classes.Values.Max();
-        var hybrid = classes.Values.Min() != highest;
-        return classes.ToDictionary(
+        if (places.Count == 0) return [];
+        var highest = places.Values.Max(place => place.Efficiency);
+        var hybrid = places.Values.Min(place => place.Efficiency) != highest;
+        return places.ToDictionary(
             pair => pair.Key,
-            pair => !hybrid ? CoreKind.Unknown : pair.Value == highest ? CoreKind.Performance : CoreKind.Efficiency);
+            pair => new CoreTopology(
+                !hybrid ? CoreKind.Unknown : pair.Value.Efficiency == highest ? CoreKind.Performance : CoreKind.Efficiency,
+                pair.Value.Core));
     }
 }

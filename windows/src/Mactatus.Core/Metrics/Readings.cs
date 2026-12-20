@@ -7,8 +7,39 @@ public enum CoreKind
     Unknown,
 }
 
-/// <summary>논리 프로세서 하나. Usage는 0~1.</summary>
-public sealed record CoreReading(int Index, CoreKind Kind, double Usage);
+/// <summary>논리 프로세서 하나. Usage는 0~1. Core는 속한 물리 코어 번호(코어 배치를 못 읽었으면 null).</summary>
+public sealed record CoreReading(int Index, CoreKind Kind, double Usage, int? Core = null);
+
+/// <summary>코어 막대 한 묶음(하이브리드 CPU면 효율 코어 · 성능 코어, 아니면 하나).</summary>
+public sealed record CoreGroup(CoreKind Kind, IReadOnlyList<CoreReading> Cores)
+{
+    /// <summary>효율 코어 → 성능 코어 → 나누지 않은 코어 순서.</summary>
+    public static IReadOnlyList<CoreGroup> From(IReadOnlyList<CoreReading> cores) =>
+        new[] { CoreKind.Efficiency, CoreKind.Performance, CoreKind.Unknown }
+            .Select(kind => new CoreGroup(kind, cores.Where(core => core.Kind == kind).ToList()))
+            .Where(group => group.Cores.Count > 0)
+            .ToList();
+
+    /// <summary>물리 코어 수. 코어 배치를 모르면 null.</summary>
+    public int? PhysicalCores =>
+        Cores.All(core => core.Core is not null) ? Cores.Select(core => core.Core).Distinct().Count() : null;
+
+    /// <summary>
+    /// 막대 아래 이름표. 막대는 논리 프로세서마다 하나라 작업 관리자처럼 "코어 8개 · 논리 프로세서 16개"로 쓴다.
+    /// <paramref name="compact"/>면(자리가 좁음) 논리 프로세서 수를 뺀다.
+    /// </summary>
+    public string Label(bool compact = false)
+    {
+        if (PhysicalCores is not { } physical) return $"논리 프로세서 {Cores.Count}개";
+        var name = Kind switch
+        {
+            CoreKind.Efficiency => "효율 코어",
+            CoreKind.Performance => "성능 코어",
+            _ => "코어",
+        };
+        return compact || physical == Cores.Count ? $"{name} {physical}개" : $"{name} {physical}개 · 논리 프로세서 {Cores.Count}개";
+    }
+}
 
 /// <summary>CPU 전체. Total·User·System은 0~1(작업 관리자처럼 100%를 넘지 않게 자른다).</summary>
 public sealed record CpuReading(double Total, double User, double System, IReadOnlyList<CoreReading> Cores);

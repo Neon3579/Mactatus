@@ -217,9 +217,10 @@ internal static class SnapshotMode
         }
         if (snapshot.Cpu is { } cpu)
         {
-            var kinds = cpu.Cores.GroupBy(core => core.Kind).Select(group => $"{group.Key} {group.Count()}");
             // 코어별 값이 없으면 성능 카운터 대신 GetSystemTimes로 잰 것
-            var cores = cpu.Cores.Count > 0 ? $"코어 {string.Join(", ", kinds)}" : "성능 카운터 없음 · GetSystemTimes로 대신 잼";
+            var cores = cpu.Cores.Count > 0
+                ? string.Join(" / ", CoreGroup.From(cpu.Cores).Select(group => group.Label()))
+                : "성능 카운터 없음 · GetSystemTimes로 대신 잼";
             text.AppendLine(CultureInfo.InvariantCulture, $"CPU {MetricsFormat.Percent(cpu.Total)} (사용자 {MetricsFormat.Percent(cpu.User)} · 시스템 {MetricsFormat.Percent(cpu.System)}) · {cores}");
         }
         else text.AppendLine("CPU: 성능 카운터를 읽지 못함");

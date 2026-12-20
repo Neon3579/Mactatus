@@ -105,6 +105,54 @@ internal static class ClaudeParserTests
         Check.Equal(2, messages, "응답 수");
         Check.True(input > 0, "입력 토큰");
     }
+
+    /// <summary>로그 뒤에 붙은 줄만 읽고, 아직 다 쓰지 않은 줄은 다음에 센다. 파일이 줄면 처음부터 다시 센다.</summary>
+    [Test]
+    public static void LocalLogReadsOnlyAppendedLines()
+    {
+        var stamp = DateTimeOffset.Now.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        static string Row(string id, string stamp, int output, int padding = 0) => new JsonObject
+        {
+            ["type"] = "assistant",
+            ["timestamp"] = stamp,
+            ["requestId"] = "r-" + id,
+            ["message"] = new JsonObject
+            {
+                ["id"] = id,
+                ["content"] = new string('가', padding),
+                ["usage"] = new JsonObject { ["input_tokens"] = 1, ["output_tokens"] = output },
+            },
+        }.ToJsonString() + "\n";
+        var root = Path.Combine(Path.GetTempPath(), "mactatus-claude-" + Guid.NewGuid().ToString("N"));
+        var file = Path.Combine(root, "project", "session.jsonl");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        try
+        {
+            var usage = new ClaudeLocalUsage(() => [root]);
+            string Note() => usage.TodayNotes(DateTimeOffset.Now).SingleOrDefault() ?? "";
+
+            File.WriteAllText(file, Row("m1", stamp, 50));
+            Check.True(Note().Contains("응답 1개") && Note().Contains("출력 50 "), Note());
+
+            // 마지막 줄은 아직 쓰는 중(줄바꿈 없음)
+            var long3 = Row("m3", stamp, 100, padding: 70_000); // 읽는 조각(64KB)보다 긴 줄
+            File.AppendAllText(file, Row("m2", stamp, 7) + long3[..1000]);
+            Check.True(Note().Contains("응답 2개") && Note().Contains("출력 57 "), Note());
+
+            File.AppendAllText(file, long3[1000..] + Row("m1", stamp, 50));
+            Check.True(Note().Contains("응답 3개") && Note().Contains("출력 157 "), Note());
+
+            File.WriteAllText(file, Row("m4", stamp, 3));
+            Check.True(Note().Contains("응답 1개") && Note().Contains("출력 3 "), Note());
+
+            File.Delete(file);
+            Check.Equal("", Note(), "지운 파일은 세지 않음");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
 
 internal static class CodexParserTests

@@ -40,11 +40,11 @@ internal static class MetricsTests
             ["_Total"] = 40, ["0,_Total"] = 40, ["0,1"] = 120, ["0,0"] = 10, ["1,0"] = 30, ["0,2"] = 0,
         };
         var privileged = new Dictionary<string, double> { ["_Total"] = 15 };
-        var kinds = new Dictionary<(int Group, int Number), CoreKind>
+        var topology = new Dictionary<(int Group, int Number), CoreTopology>
         {
-            [(0, 0)] = CoreKind.Performance, [(0, 1)] = CoreKind.Performance, [(0, 2)] = CoreKind.Efficiency,
+            [(0, 0)] = new(CoreKind.Performance, 0), [(0, 1)] = new(CoreKind.Performance, 0), [(0, 2)] = new(CoreKind.Efficiency, 1),
         };
-        var cpu = Check.NotNull(CpuMath.Reading(utility, privileged, kinds));
+        var cpu = Check.NotNull(CpuMath.Reading(utility, privileged, topology));
         Check.Near(0.40, cpu.Total);
         Check.Near(0.15, cpu.System);
         Check.Near(0.25, cpu.User);
@@ -52,12 +52,67 @@ internal static class MetricsTests
         Check.Sequence([0.1, 1.0, 0.0, 0.3], cpu.Cores.Select(c => c.Usage));
         Check.Sequence([CoreKind.Performance, CoreKind.Performance, CoreKind.Efficiency, CoreKind.Unknown], cpu.Cores.Select(c => c.Kind));
         Check.Sequence([0, 1, 2, 3], cpu.Cores.Select(c => c.Index));
+        Check.Sequence([0, 0, 1, (int?)null], cpu.Cores.Select(c => c.Core), "배치를 모르는 논리 프로세서는 코어 번호 없음");
 
         // 합계가 없으면 코어 평균, 커널 값이 없으면 모두 사용자
-        var fallback = Check.NotNull(CpuMath.Reading(new Dictionary<string, double> { ["0,0"] = 20, ["0,1"] = 60 }, null, new Dictionary<(int, int), CoreKind>()));
+        var fallback = Check.NotNull(CpuMath.Reading(new Dictionary<string, double> { ["0,0"] = 20, ["0,1"] = 60 }, null, new Dictionary<(int, int), CoreTopology>()));
         Check.Near(0.4, fallback.Total);
         Check.Near(0.4, fallback.User);
-        Check.Null(CpuMath.Reading(new Dictionary<string, double>(), null, new Dictionary<(int, int), CoreKind>()));
+        Check.Null(CpuMath.Reading(new Dictionary<string, double>(), null, new Dictionary<(int, int), CoreTopology>()));
+    }
+
+    [Test]
+    public static void CoreGroupLabelsCountPhysicalCores()
+    {
+        // 8코어 16스레드(SMT, 하이브리드 아님): 작업 관리자처럼 코어와 논리 프로세서를 따로 센다
+        var smt = Enumerable.Range(0, 16).Select(i => new CoreReading(i, CoreKind.Unknown, 0, i / 2)).ToList();
+        var single = Check.NotNull(CoreGroup.From(smt).SingleOrDefault(), "묶음 하나");
+        Check.Equal(8, single.PhysicalCores);
+        Check.Equal("코어 8개 · 논리 프로세서 16개", single.Label());
+        Check.Equal("코어 8개", single.Label(compact: true));
+
+        // 하이브리드: 효율 코어 → 성능 코어 순서. 효율 코어는 SMT가 없어 수가 같다
+        var hybrid = Enumerable.Range(0, 4).Select(i => new CoreReading(i, CoreKind.Performance, 0, i / 2))
+            .Concat(Enumerable.Range(4, 4).Select(i => new CoreReading(i, CoreKind.Efficiency, 0, i - 2)))
+            .ToList();
+        var groups = CoreGroup.From(hybrid);
+        Check.Sequence([CoreKind.Efficiency, CoreKind.Performance], groups.Select(g => g.Kind));
+        Check.Equal("효율 코어 4개", groups[0].Label());
+        Check.Equal("성능 코어 2개 · 논리 프로세서 4개", groups[1].Label());
+        Check.Equal("성능 코어 2개", groups[1].Label(compact: true));
+
+        // 코어 배치를 못 읽었으면 논리 프로세서로만 센다("코어 16개"라고 하지 않는다)
+        var unknown = Enumerable.Range(0, 16).Select(i => new CoreReading(i, CoreKind.Unknown, 0)).ToList();
+        Check.Equal("논리 프로세서 16개", CoreGroup.From(unknown)[0].Label());
+        Check.Equal(0, CoreGroup.From([]).Count);
+    }
+
+    [Test]
+    public static void CadenceStartsSafelyAndBacksOff()
+    {
+        var cadence = new MetricsCadence();
+        // 처음에는 언제든(켜진 직후 0초, 오래 켜져 있던 뒤) 기준점부터 잡는다. 넘침(OverflowException)이 없어야 한다
+        Check.True(cadence.NeedsPrime(TimeSpan.Zero), "켜진 직후");
+        Check.True(cadence.NeedsPrime(TimeSpan.FromDays(400)), "오래 켜져 있던 뒤");
+        Check.True(cadence.ShouldCloseDetail(TimeSpan.FromDays(400)), "자세히 잰 적이 없으면 닫아도 됨");
+
+        cadence.Sampled(detailed: false, TimeSpan.FromSeconds(10));
+        Check.True(cadence.NeedsPrime(TimeSpan.FromSeconds(10)), "간단히 잰 것은 기준점이 아님");
+
+        cadence.Sampled(detailed: true, TimeSpan.FromSeconds(20));
+        Check.True(!cadence.NeedsPrime(TimeSpan.FromSeconds(21)), "1초 간격이면 이어서 잰다");
+        Check.True(cadence.NeedsPrime(TimeSpan.FromSeconds(23.5)), "3초 넘게 쉬면 다시 기준점");
+        Check.True(!cadence.ShouldCloseDetail(TimeSpan.FromSeconds(45)), "창을 닫고 30초 전에는 카운터를 둔다");
+        Check.True(cadence.ShouldCloseDetail(TimeSpan.FromSeconds(51)), "30초가 지나면 닫는다");
+
+        Check.Equal(TimeSpan.FromSeconds(1), MetricsCadence.Interval(detailed: true, saver: true), "창이 열려 있으면 절약 중에도 1초");
+        Check.Equal(TimeSpan.FromSeconds(5), MetricsCadence.Interval(detailed: false, saver: false));
+        Check.Equal(TimeSpan.FromSeconds(10), MetricsCadence.Interval(detailed: false, saver: true));
+
+        var refresher = new Refresher(TimeSpan.FromSeconds(10));
+        Check.True(refresher.IsDue(TimeSpan.FromDays(400)), "처음에는 바로 읽는다");
+        Check.True(!refresher.IsDue(TimeSpan.FromDays(400) + TimeSpan.FromSeconds(5)));
+        Check.True(refresher.IsDue(TimeSpan.FromDays(400) + TimeSpan.FromSeconds(10)));
     }
 
     [Test]
@@ -117,16 +172,19 @@ internal static class MetricsTests
             .Concat(CoreEntry(0, 0, 0b10000))
             .Concat(CoreEntry(0, 0, 0b100000))
             .ToArray();
-        var kinds = ProcessorTopology.Parse(buffer);
-        Check.Equal(6, kinds.Count);
-        Check.Equal(CoreKind.Performance, kinds[(0, 0)]);
-        Check.Equal(CoreKind.Performance, kinds[(0, 3)]);
-        Check.Equal(CoreKind.Efficiency, kinds[(0, 4)]);
-        Check.Equal(CoreKind.Efficiency, kinds[(0, 5)]);
+        var topology = ProcessorTopology.Parse(buffer);
+        Check.Equal(6, topology.Count);
+        Check.Equal(CoreKind.Performance, topology[(0, 0)].Kind);
+        Check.Equal(CoreKind.Performance, topology[(0, 3)].Kind);
+        Check.Equal(CoreKind.Efficiency, topology[(0, 4)].Kind);
+        Check.Equal(CoreKind.Efficiency, topology[(0, 5)].Kind);
+        // 물리 코어 번호는 코어 항목이 나온 차례(다른 종류의 항목은 세지 않음)
+        Check.Sequence([0, 0, 1, 1, 2, 3], Enumerable.Range(0, 6).Select(bit => topology[(0, bit)].Core));
 
         // 모두 같은 등급이면 나누지 않는다
         var uniform = ProcessorTopology.Parse(CoreEntry(0, 0, 0b11).Concat(CoreEntry(0, 1, 0b1)).ToArray());
-        Check.Equal(CoreKind.Unknown, uniform[(1, 0)]);
+        Check.Equal(CoreKind.Unknown, uniform[(1, 0)].Kind);
+        Check.Equal(1, uniform[(1, 0)].Core);
         Check.Equal(0, ProcessorTopology.Parse(new byte[10]).Count, "잘린 버퍼");
     }
 
