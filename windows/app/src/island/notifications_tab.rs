@@ -54,16 +54,16 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
         let index = index as u16;
         let has_body = !notice.body.is_empty();
         let height = if has_body { 62.0 } else { 46.0 };
-        let rect = Rect::new(x - 6.0, cy, width + 12.0, height);
+        let rect = Rect::new(x - 4.0, cy, width + 8.0, height);
         let name = format!("{}: {} {}", notice.app, notice.title, notice.body);
-        let state = ui.row(rect, Target::Item(Tab::Notifications, index), name.trim());
+        let (state, alpha) = ui.notice_row(rect, index, notice.id, name.trim());
         let icon = Rect::new(x + 4.0, cy + 9.0, ICON, ICON);
         match &notice.logo {
             Some(logo) => ui.image(logo, icon, 4.0),
             None => ui.glyph(GLYPH, icon, 16.0, palette.secondary),
         }
         let left = x + 4.0 + ICON + 12.0;
-        let text_width = x + width - left - 8.0;
+        let text_width = x + width - left - 36.0;
         let when = ago(notice.time, data.now);
         let when_width = ui.text_width(&when, small);
         ui.text(&when, Rect::new(x + width - when_width - 8.0, cy + 6.0, when_width + 1.0, 16.0), small, palette.tertiary, Align::End);
@@ -74,10 +74,16 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
             ui.text(&notice.body, Rect::new(left, cy + 40.0, text_width, 16.0), body_font, palette.secondary, Align::Start);
         }
         // 마우스를 올리면 오른쪽 위에 지우기
-        if state.hovered {
+        if state.hovered || alpha > 0.0 {
+            let opacity = ui.opacity();
+            ui.set_opacity(opacity * alpha);
             let close = Rect::new(x + width - 30.0, cy + 18.0, 26.0, 26.0);
-            ui.fill_rounded(close, 6.0, palette.fill);
-            ui.icon_button(close, Target::ItemAction(Tab::Notifications, index, 0), GLYPH_CLOSE, 10.0, "알림 지우기");
+            if state.hovered {
+                ui.icon_button(close, Target::ItemAction(Tab::Notifications, index, 0), GLYPH_CLOSE, 10.0, "알림 지우기");
+            } else {
+                ui.glyph(GLYPH_CLOSE, close, 10.0, palette.text);
+            }
+            ui.set_opacity(opacity);
         }
         cy += height + 2.0;
     }

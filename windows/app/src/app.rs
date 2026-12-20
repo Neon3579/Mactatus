@@ -688,6 +688,12 @@ impl App {
 
     /// 아일랜드 창의 메시지.
     fn island_message(&mut self, message: u32, wparam: WPARAM, lparam: LPARAM) -> Outcome {
+        if message == island::OUTSIDE_CLICK {
+            let (x, y) = (wparam.0 as i32, lparam.0 as i32);
+            if self.usage_icon.contains(x, y) || self.system_icon.contains(x, y) {
+                return Outcome::Handled(LRESULT(0));
+            }
+        }
         let handled = self.island_call(|island, gfx, data| island.handle(gfx, data, message, wparam, lparam)).flatten();
         if let Some((x, y, target)) = self.pending_menu.take() {
             return Outcome::Menu(x, y, target);

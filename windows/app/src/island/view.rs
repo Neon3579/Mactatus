@@ -128,6 +128,11 @@ pub struct Flash {
     pub duration_ms: u32,
 }
 
+const CARD_TEXT_LEFT: f32 = 66.0;
+const CARD_TEXT_INSETS: f32 = CARD_TEXT_LEFT + 20.0;
+const CARD_TIME_SPACE: f32 = 74.0;
+const CARD_BODY_TOP: f32 = 60.0;
+
 impl Flash {
     pub const GLYPH_WARNING: char = '\u{E7BA}';
     pub const GLYPH_INFO: char = '\u{E946}';
@@ -154,12 +159,31 @@ impl Flash {
         }
     }
 
-    fn card_size(&self) -> Option<(f32, f32)> {
-        match &self.icon {
-            FlashIcon::Notice { body, .. } if !body.is_empty() => Some((412.0, 128.0)),
-            _ if self.tab.is_some() => Some((380.0, 76.0)),
-            _ => None,
-        }
+    fn card_labels(&self, tab: Tab) -> (&str, &str) {
+        let source = self.detail.as_deref().filter(|s| !s.is_empty()).unwrap_or(tab.title());
+        if self.title.is_empty() { (tab.title(), source) } else { (source, self.title.as_str()) }
+    }
+
+    fn card_size(&self, ui: &Ui, base_width: f32) -> Option<(f32, f32)> {
+        let tab = self.tab?;
+        let FlashIcon::Notice { body, .. } = &self.icon else { return Some((380.0, 76.0)) };
+        let (label, title) = self.card_labels(tab);
+        let body = body.trim();
+        let font = Font::text(13.0);
+        let mut text_width = (ui.text_width(label, detail_font()) + CARD_TIME_SPACE)
+            .max(ui.text_width(title, Font::semibold(15.0)));
+        let max_width = if body.is_empty() { 380.0 } else {
+            text_width = text_width.max(ui.text_width(body, font));
+            412.0
+        };
+        let width = (text_width + CARD_TEXT_INSETS + 2.0).max(base_width).clamp(240.0, max_width);
+        let height = if body.is_empty() {
+            76.0
+        } else {
+            let wrapped = ui.paragraph_height(body, font, width - CARD_TEXT_INSETS);
+            (CARD_BODY_TOP + wrapped + 14.0).clamp(76.0, 128.0)
+        };
+        Some((width, height))
     }
 
     /// 그림 자리 폭(미리보기 그림은 가로로 길다).
@@ -239,6 +263,7 @@ impl<'a> Compact<'a> {
 
     fn content_width(&self, ui: &Ui) -> f32 {
         match self {
+            Compact::Flash(flash) if flash.tab.is_some() => 0.0,
             Compact::Flash(flash) => {
                 let mut width = flash.icon_width();
                 if !flash.title.is_empty() {
@@ -378,6 +403,8 @@ pub struct IslandView {
     /// 미니 모양 폭(목표)
     pub compact_width: f32,
     pub compact_height: f32,
+    // 연속 알림에서도 직전 카드 폭이 아닌 평소 미니 폭을 기준으로 한다.
+    base_width: f32,
     /// 펼친 모양 높이(목표)
     pub expanded_height: f32,
     /// 탭 내용 전체 높이(여백 포함)
@@ -402,10 +429,11 @@ impl IslandView {
 
     /// 미니 폭과 펼친 높이를 다시 잰다(값·탭이 바뀔 때).
     pub fn measure(&mut self, ui: &mut Ui, data: &IslandData) {
-        (self.compact_width, self.compact_height) = self.flash.as_ref().and_then(Flash::card_size).unwrap_or_else(|| {
+        (self.compact_width, self.compact_height) = self.flash.as_ref().and_then(|flash| flash.card_size(ui, self.base_width)).unwrap_or_else(|| {
             let content = Compact::of(self.flash.as_ref(), data).content_width(ui);
             (layout::compact_width(f64::from(content + COMPACT_PADDING * 2.0)) as f32, COMPACT_HEIGHT as f32)
         });
+        if self.flash.is_none() { self.base_width = self.compact_width; }
         if let Some(tab) = self.selected {
             let width = EXPANDED_WIDTH as f32 - BODY_PADDING.0 - BODY_PADDING.2;
             let height = paint_tab(ui, data, self.clipboard_query(), tab, 0.0, 0.0, width);
@@ -494,7 +522,12 @@ impl IslandView {
         // 미니(펼치기 시작하면 빨리 사라지고, 접힐 때는 거의 다 접힌 뒤 나타난다)
         let compact_alpha = (1.0 - reveal * 3.0).clamp(0.0, 1.0);
         if compact_alpha > 0.0 {
-            ui.set_opacity(compact_alpha);
+            let mut alpha = compact_alpha;
+            if matches!(self.flash.as_ref().map(|f| &f.icon), Some(FlashIcon::Notice { .. })) {
+                let start = COMPACT_HEIGHT as f32;
+                alpha *= ((shape.h - start) / (self.compact_height - start)).clamp(0.0, 1.0);
+            }
+            ui.set_opacity(alpha);
             let rect = Rect::new(shape.center_x() - self.compact_width / 2.0, shape.y, self.compact_width, self.compact_height);
             Self::paint_compact(ui, Compact::of(self.flash.as_ref(), data), data.now, rect, !self.expanded);
         }
@@ -508,7 +541,7 @@ impl IslandView {
             ui.set_opacity(expanded_alpha);
             let slide = 8.0 * (1.0 - t).powi(3);
             let origin = Rect::new(shape.center_x() - EXPANDED_WIDTH as f32 / 2.0, shape.y - slide, EXPANDED_WIDTH as f32, self.expanded_height);
-            self.paint_expanded(ui, data, tab, origin);
+            self.paint_expanded(ui, data, tab, origin, shape);
         }
         ui.set_opacity(1.0);
         ui.pop_clip();
@@ -533,7 +566,7 @@ impl IslandView {
                         FlashIcon::Image(image) => ui.image(image, icon, 7.0),
                         FlashIcon::Notice { logo, body: text, time, count, .. } => {
                             when = if *count > 1 { format!("{count}개") } else { ago(*time, now) };
-                            body = text.as_str();
+                            body = text.trim();
                             if let Some(image) = logo {
                                 ui.image(image, icon, 7.0);
                             } else {
@@ -541,17 +574,16 @@ impl IslandView {
                             }
                         }
                     }
-                    let left = icon.right() + 12.0;
-                    let width = rect.right() - left - 20.0;
-                    let source = flash.detail.as_deref().filter(|s| !s.is_empty()).unwrap_or(tab.title());
-                    let (label, title) = if flash.title.is_empty() { (tab.title(), source) } else { (source, flash.title.as_str()) };
-                    ui.text(label, Rect::new(left, rect.y + 13.0, width - 74.0, 19.0), detail_font(), palette.secondary, Align::Start);
+                    let left = rect.x + CARD_TEXT_LEFT;
+                    let width = rect.w - CARD_TEXT_INSETS;
+                    let (label, title) = flash.card_labels(tab);
+                    ui.text(label, Rect::new(left, rect.y + 13.0, width - CARD_TIME_SPACE, 19.0), detail_font(), palette.secondary, Align::Start);
                     ui.text(&when, Rect::new(left + width - 72.0, rect.y + 13.0, 72.0, 19.0), detail_font(), palette.tertiary, Align::End);
                     ui.text(title, Rect::new(left, rect.y + 34.0, width, 23.0), Font::semibold(15.0), palette.text, Align::Start);
                     if !body.is_empty() {
                         let font = Font::text(13.0);
-                        let h = (ui.line_height(font) * 3.0 + 1.0).min(rect.h - 69.0);
-                        ui.limited_text(body, Rect::new(left, rect.y + 60.0, width, h), font, palette.secondary);
+                        let h = (ui.line_height(font) * 3.0 + 1.0).min(rect.h - CARD_BODY_TOP - 9.0);
+                        ui.limited_text(body, Rect::new(left, rect.y + CARD_BODY_TOP, width, h), font, palette.secondary);
                     }
                     if interactive { ui.hit(rect, Target::Compact(tab), "알림 열기", false); }
                     return;
@@ -656,7 +688,7 @@ impl IslandView {
         }
     }
 
-    fn paint_expanded(&self, ui: &mut Ui, data: &IslandData, tab: Tab, area: Rect) {
+    fn paint_expanded(&self, ui: &mut Ui, data: &IslandData, tab: Tab, area: Rect, shape: Rect) {
         let palette = *ui.palette;
         let interactive = self.expanded;
         // 탭 줄(켜 둔 기능만) + 오른쪽 끝 설정
@@ -693,7 +725,15 @@ impl IslandView {
 
         // 탭 내용(넘치면 스크롤)
         let viewport = Rect::new(area.x, area.y + HEADER_HEIGHT, area.w, (area.h - HEADER_HEIGHT).max(0.0));
-        ui.push_clip(viewport);
+        // 알림 행은 아래쪽에서 잘려 보일 수 있다. 움직이는 실제 창의 둥근 모서리 안으로
+        // 그리기와 클릭 범위를 함께 제한한다. 마지막 행 아래에는 이미 16 DIP 여백이 있다.
+        let clip = if tab == Tab::Notifications {
+            let inset = (RADIUS_EXPANDED * (1.0 - std::f32::consts::FRAC_1_SQRT_2)).ceil() + 1.0;
+            viewport.intersect(&shape.inset(inset, inset))
+        } else {
+            viewport
+        };
+        ui.push_clip(clip);
         let x = area.x + BODY_PADDING.0;
         let y = viewport.y + BODY_PADDING.1 - self.scroll;
         let width = area.w - BODY_PADDING.0 - BODY_PADDING.2;
@@ -709,9 +749,12 @@ impl IslandView {
         let max = self.max_scroll();
         if max > 0.0 && viewport.h > 0.0 {
             let total = viewport.h + max;
-            let thumb = (viewport.h * viewport.h / total).max(24.0);
-            let top = viewport.y + (viewport.h - thumb) * (self.scroll / max);
-            ui.fill_rounded(Rect::new(area.right() - 6.0, top + 2.0, 3.0, thumb - 4.0), 1.5, palette.tertiary);
+            let track = (viewport.h - BODY_PADDING.3).max(0.0);
+            let thumb = (track * viewport.h / total).max(24.0).min(track);
+            let top = viewport.y + (track - thumb) * (self.scroll / max);
+            if thumb > 4.0 && shape.w >= area.w && shape.h >= area.h {
+                ui.fill_rounded(Rect::new(area.right() - 6.0, top + 2.0, 3.0, thumb - 4.0), 1.5, palette.tertiary);
+            }
         }
     }
 }
@@ -797,18 +840,74 @@ fn expansion_follows_the_current_preview() {
 }
 
 #[test]
-fn notification_preview_can_be_redacted() {
+fn notification_size_follows_visible_content_and_redaction() {
     let mut flash = Flash {
         icon: FlashIcon::Notice { id: 1, app_id: "Example.App".into(), logo: None, body: "본문".into(), time: 0, count: 1 },
         title: "제목".into(), detail: Some("보낸 앱".into()), tab: Some(Tab::Notifications),
         level: None, duration_ms: 5000,
     };
-    assert_eq!(flash.card_size(), Some((412.0, 128.0)));
+    let gfx = crate::gfx::Gfx::new().unwrap();
+    let state = Interaction::default();
+    let ui = Ui::measuring(&gfx, &Palette::DARK, &state);
+    let short = flash.card_size(&ui, 300.0).unwrap();
+    assert_eq!(short.0, 300.0);
+    assert!((77.0..110.0).contains(&short.1));
+    let mut longer = flash.clone();
+    if let FlashIcon::Notice { body, .. } = &mut longer.icon { *body = "가".repeat(36); }
+    let medium = longer.card_size(&ui, 300.0).unwrap();
+    assert_eq!(medium.0, 412.0);
+    assert!(medium.1 > short.1 && medium.1 < 128.0);
+    if let FlashIcon::Notice { body, .. } = &mut longer.icon { *body = "긴 알림 🎉 ".repeat(80); }
+    assert_eq!(longer.card_size(&ui, 300.0), Some((412.0, 128.0)));
     flash.combine(&flash.clone());
     assert!(matches!(flash.icon, FlashIcon::Notice { count: 2, .. }));
     flash.hide_preview();
     assert!(flash.title.is_empty());
     assert!(matches!(flash.icon, FlashIcon::Notice { ref body, .. } if body.is_empty()));
     assert_eq!(flash.detail.as_deref(), Some("보낸 앱"));
-    assert_eq!(flash.card_size(), Some((380.0, 76.0)));
+    assert_eq!(flash.card_size(&ui, 300.0), Some((300.0, 76.0)));
+    assert_eq!(flash.card_size(&ui, 420.0), Some((380.0, 76.0)));
+}
+
+#[test]
+fn notification_hover_stays_inside_rounded_edge() {
+    use crate::gfx::{Gfx, Surface};
+    use crate::modules::notifications::Notifications;
+    use windows::Win32::Foundation::HWND;
+
+    let gfx = Gfx::new().unwrap();
+    let mut modules = Modules::new(HWND::default(), std::sync::Arc::new(|_| {}));
+    modules.notifications = Some(Notifications::sample(12));
+    let data = IslandData {
+        modules: &modules, usage: &Default::default(), snapshot: None, history: &Default::default(),
+        settings: &Settings::default(), now: 1000,
+    };
+    let mut view = IslandView::new();
+    view.selected = Some(Tab::Notifications);
+    view.expanded = true;
+    let palette = Palette::DARK;
+    view.measure(&mut Ui::measuring(&gfx, &palette, &Interaction::default()), &data);
+    assert!(view.scroll_by(20.0));
+    for (width, height, scale) in [(600, 480, 1), (600, 480, 2), (480, 320, 2)] {
+        let shape = Rect::new(0.0, 0.0, width as f32, height as f32);
+        let surface = Surface::new(&gfx, width * scale, height * scale).unwrap();
+        let draw = |pointer| {
+            let state = Interaction { pointer, ..Default::default() };
+            surface.draw(&gfx, scale as f32, |canvas| {
+                let mut ui = Ui::drawing(canvas, &palette, &state);
+                view.paint(&mut ui, &data, shape, 1.0);
+                if let Some((x, y)) = pointer {
+                    let row = ui.hits.iter().find(|hit| matches!(hit.target, Target::Item(Tab::Notifications, _)) && hit.contains(x, y)).unwrap();
+                    assert!(!row.contains(x, shape.bottom() - 1.0));
+                    assert!(ui.hits.iter().any(|hit| matches!(hit.target, Target::ItemAction(Tab::Notifications, _, 0))));
+                }
+            }).unwrap();
+            surface.pixels().to_vec()
+        };
+        let before = draw(None);
+        let after = draw(Some((shape.center_x(), shape.bottom() - 14.0)));
+        assert!(before != after);
+        let start = ((height - 8) * width * scale * scale * 4) as usize;
+        assert!(before[start..] == after[start..]);
+    }
 }

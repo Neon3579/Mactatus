@@ -24,7 +24,12 @@ $CertificateName = 'Mactatus Local Sparse Package'
 $IdentityDir = Join-Path $PSScriptRoot 'app\identity'
 $ManifestPath = Join-Path $IdentityDir 'AppxManifest.xml'
 if ([string]::IsNullOrWhiteSpace($ExternalLocation)) {
-    $ExternalLocation = Join-Path $PSScriptRoot 'build\Mactatus'
+    # 배포 ZIP에서는 스크립트와 실행 파일이 같은 폴더에 있다.
+    $ExternalLocation = if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'Mactatus.exe') -PathType Leaf) {
+        $PSScriptRoot
+    } else {
+        Join-Path $PSScriptRoot 'build\Mactatus'
+    }
 }
 $ExePath = Join-Path $ExternalLocation 'Mactatus.exe'
 $WorkDir = Join-Path $env:LOCALAPPDATA 'Mactatus\identity'
@@ -53,7 +58,7 @@ function Find-SdkTool([string]$ToolName) {
 }
 
 function Restart-Mactatus {
-    if ($NoRestart -or -not (Test-Path $ExePath)) { return }
+    if ($NoRestart -or -not (Test-Path -LiteralPath $ExePath)) { return }
     $running = @(Get-Process -Name 'Mactatus' -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $ExePath })
     foreach ($app in $running) {
@@ -97,11 +102,11 @@ if ($Uninstall) {
     exit 0
 }
 
-if (-not (Test-Path $ManifestPath)) {
+if (-not (Test-Path -LiteralPath $ManifestPath)) {
     throw "AppxManifest.xml을 찾을 수 없습니다: $ManifestPath"
 }
-if (-not (Test-Path $ExePath)) {
-    throw "Mactatus.exe를 찾을 수 없습니다: $ExePath (먼저 windows\build.cmd를 실행해 주세요.)"
+if (-not (Test-Path -LiteralPath $ExePath)) {
+    throw "Mactatus.exe를 찾을 수 없습니다: $ExePath (배포 ZIP 전체를 풀거나 windows\build.cmd를 실행해 주세요.)"
 }
 
 $devMode = Test-DeveloperMode

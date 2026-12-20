@@ -7,7 +7,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIIF_RESPECT_QUIET_TIME, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NOTIFY_ICON_DATA_FLAGS, NOTIFY_ICON_MESSAGE, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
-    NOTIFYICONDATAW_0, Shell_NotifyIconW,
+    NOTIFYICONDATAW_0, NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON, WM_CONTEXTMENU};
 
@@ -50,6 +50,18 @@ impl TrayIcon {
                 let _ = DestroyIcon(old);
             }
         }
+    }
+
+    /// 아이콘 클릭은 기존 탭 전환·토글 동작이 처리한다.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        if !self.added { return false; }
+        let id = NOTIFYICONIDENTIFIER {
+            cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: self.hwnd,
+            uID: self.id,
+            ..Default::default()
+        };
+        unsafe { Shell_NotifyIconGetRect(&id) }.is_ok_and(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
     }
 
     pub fn show(&mut self) {

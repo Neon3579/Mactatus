@@ -2,6 +2,7 @@
 //! 누를 수 있는 곳(탭·버튼)은 그리면서 목록에 남겨 두고, 마우스·키보드가 그 목록에서 찾는다.
 
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use mactatus_core::metrics::{CoreGroup, CoreReading, MetricsHistory};
 use windows::Win32::Graphics::Gdi::{COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT};
@@ -421,9 +422,54 @@ impl Hit {
     }
 }
 
+/// 빠르게 행을 오갈 때도 직전 프레임의 밝기에서 이어 간다.
+#[derive(Clone, Debug)]
+struct NoticeFade {
+    id: u32,
+    start: Instant,
+    from: f32,
+    to: f32,
+}
+
+impl NoticeFade {
+    const DURATION: Duration = Duration::from_millis(145);
+
+    fn value(&self, now: Instant) -> f32 {
+        let t = (now.duration_since(self.start).as_secs_f32() / Self::DURATION.as_secs_f32()).min(1.0);
+        let ease = t * t * (3.0 - 2.0 * t);
+        self.from + (self.to - self.from) * ease
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct NoticeHover(Vec<NoticeFade>);
+
+impl NoticeHover {
+    pub fn transition(&mut self, old: Option<u32>, new: Option<u32>, now: Instant) {
+        if old == new { return; }
+        for (id, to) in [(old, 0.0), (new, 1.0)] {
+            let Some(id) = id else { continue };
+            let from = self.opacity(id, to == 0.0, now);
+            self.0.retain(|fade| fade.id != id);
+            self.0.push(NoticeFade { id, start: now, from, to });
+        }
+    }
+
+    fn opacity(&self, id: u32, hovered: bool, now: Instant) -> f32 {
+        self.0.iter().find(|fade| fade.id == id && (fade.to > 0.0) == hovered)
+            .map_or(if hovered { 1.0 } else { 0.0 }, |fade| fade.value(now))
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        self.0.retain(|fade| now.duration_since(fade.start) < NoticeFade::DURATION);
+        !self.0.is_empty()
+    }
+}
+
 /// 마우스·키보드 상태(그릴 때 버튼 모양에 반영한다).
 #[derive(Clone, Debug, Default)]
 pub struct Interaction {
+    pub notice_hover: NoticeHover,
     /// 창 안 DIP 좌표
     pub pointer: Option<(f32, f32)>,
     pub pressed: Option<Target>,
@@ -473,6 +519,10 @@ impl<'a> Ui<'a> {
         self.gfx.measure(text, font).0.ceil()
     }
 
+    pub fn paragraph_height(&self, text: &str, font: Font, width: f32) -> f32 {
+        self.gfx.paragraph_height(text, font, width)
+    }
+
     pub fn is_measuring(&self) -> bool {
         self.canvas.is_none()
     }
@@ -501,7 +551,7 @@ impl<'a> Ui<'a> {
     /// 줄을 바꿔 쓴 글자(가운데·오른쪽 맞춤).
     #[allow(clippy::too_many_arguments)]
     pub fn paragraph_aligned(&self, text: &str, x: f32, y: f32, width: f32, font: Font, color: Color, align: Align) -> f32 {
-        let height = self.gfx.paragraph_height(text, font, width);
+        let height = self.paragraph_height(text, font, width);
         if let Some(canvas) = self.canvas {
             canvas.draw_text(text, Rect::new(x, y, width, height + 2.0), font, color, align, true, self.shadow());
         }
@@ -764,24 +814,40 @@ impl<'a> Ui<'a> {
     /// 목록 한 줄의 바탕(마우스를 올리면 옅게 칠한다).
     pub fn row(&mut self, rect: Rect, target: Target, name: &str) -> ButtonState {
         let state = self.hit(rect, target, name, true);
+        self.row_background(rect, target, state.pressed, if state.hovered { 1.0 } else { 0.0 });
+        state
+    }
+
+    pub fn notice_row(&mut self, rect: Rect, index: u16, id: u32, name: &str) -> (ButtonState, f32) {
+        let target = Target::Item(Tab::Notifications, index);
+        let state = self.hit(rect, target, name, true);
+        let alpha = self.state.notice_hover.opacity(id, state.hovered, Instant::now());
+        // 원래 행의 위치는 스크롤·키보드 탐색에 유지하고 보이는 부분만 둥글게 그린다.
+        let visible = self.clips.last().map_or(rect, |clip| rect.intersect(clip));
+        if visible.h > 1.0 && visible.w > 1.0 {
+            self.row_background(visible, target, state.pressed, alpha);
+        }
+        (state, alpha)
+    }
+
+    fn row_background(&self, rect: Rect, target: Target, pressed: bool, alpha: f32) {
         let palette = *self.palette;
         let radius = match palette.glass {
-            GlassStyle::Liquid => 10.0,
+            GlassStyle::Liquid => 10.0_f32,
             GlassStyle::Frosted => 8.0,
             GlassStyle::None => 6.0,
-        };
-        if state.pressed {
+        }.min(rect.h * 0.5);
+        if pressed {
             self.fill_rounded(rect, radius, palette.pressed);
-        } else if state.hovered {
-            self.fill_rounded(rect, radius, palette.hover);
+        } else if alpha > 0.0 {
+            self.fill_rounded(rect, radius, palette.hover.alpha(alpha));
             if palette.glass == GlassStyle::Liquid {
-                self.glass_edge(rect, radius, 0.45);
+                self.glass_edge(rect, radius, 0.45 * alpha);
             }
         }
         if self.focused(target) {
             self.focus_ring(rect, radius);
         }
-        state
     }
 
     /// 글리프 하나짜리 바탕 없는 버튼.
@@ -868,4 +934,28 @@ impl<'a> Ui<'a> {
         }
         height
     }
+}
+
+#[test]
+fn notice_fade_reverses_without_jumping_and_stops() {
+    let mut hover = NoticeHover::default();
+    let start = Instant::now();
+    hover.transition(None, Some(10), start);
+    assert_eq!(hover.opacity(10, true, start), 0.0);
+    let mid = start + NoticeFade::DURATION / 2;
+    let half = hover.opacity(10, true, mid);
+    assert!((half - 0.5).abs() < 0.001);
+    hover.transition(Some(10), Some(11), mid);
+    assert_eq!(hover.opacity(10, false, mid), half);
+    assert_eq!(hover.opacity(11, true, mid), 0.0);
+    let back = mid + Duration::from_millis(32);
+    let dimmed = hover.opacity(10, false, back);
+    assert!(dimmed > 0.0 && dimmed < half);
+    hover.transition(Some(11), Some(10), back);
+    assert_eq!(hover.opacity(10, true, back), dimmed);
+    assert!(hover.tick(back));
+    let end = back + NoticeFade::DURATION;
+    assert!(!hover.tick(end));
+    assert_eq!(hover.opacity(10, true, end), 1.0);
+    assert_eq!(hover.opacity(11, false, end), 0.0);
 }

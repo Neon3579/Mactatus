@@ -21,6 +21,7 @@ mod drop;
 mod files_tab;
 mod fullscreen;
 mod hotzone;
+pub use hotzone::OUTSIDE_CLICK;
 mod media_tab;
 mod notifications_tab;
 mod system_tab;
@@ -85,6 +86,7 @@ const TIMER_CLOCK: usize = 5;
 const TIMER_SINK: usize = 6;
 const TIMER_VISIBILITY: usize = 7;
 const TIMER_PEEK: usize = 8;
+const TIMER_NOTICE_FADE: usize = 9;
 
 fn peek_progress(seconds: f32) -> f32 {
     1.0 - (1.0 - seconds / 0.18).clamp(0.0, 1.0).powi(3)
@@ -222,7 +224,7 @@ pub struct Island {
     /// 전체 화면 앱 때문에 숨음
     hidden: bool,
     idle: bool,
-    hook: Option<hotzone::WheelHook>,
+    hook: Option<hotzone::MouseHook>,
     /// 바탕화면 높이에서 잠깐 맨 위로 올라와 있음
     raised: bool,
     /// 알림 때문에만 올라왔음(알림이 끝나면 바로 내린다)
@@ -379,16 +381,16 @@ impl Island {
     }
 
     fn sync_hook(&mut self) {
-        if !self.options.hotzone || self.hidden || self.idle {
+        if (!self.options.hotzone && !self.view.expanded) || self.hidden || self.idle {
             self.stop_peek();
             self.hook = None;
             return;
         }
-        if self.hook.is_none() { self.hook = hotzone::WheelHook::install(); }
+        if self.hook.is_none() { self.hook = hotzone::MouseHook::install(); }
         if let Some(hook) = &self.hook {
             let p = &self.placement;
             let zone = mactatus_core::island::layout::wheel_zone(p.center_x, p.monitor_top, p.scale);
-            hook.update(self.hwnd, zone, self.view.expanded || self.wheel_preview);
+            hook.update(self.hwnd, self.options.hotzone.then_some(zone), self.view.expanded, self.wheel_preview);
         }
     }
 
@@ -679,6 +681,7 @@ impl Island {
         self.sync_hook();
         self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
         self.reduced_motion = theme::reduced_motion();
+        self.stop_notice_fade();
         self.painted_key = None;
         self.measure(gfx, data);
         let (width, height) = self.target_size();
@@ -734,6 +737,7 @@ impl Island {
             WM_MOUSEWHEEL => {
                 let delta = f32::from((wparam.0 >> 16) as u16 as i16) / 120.0;
                 if self.view.expanded && self.view.scroll_by(-delta * WHEEL_STEP) {
+                    if self.visible_tab == Some(Tab::Notifications) { self.stop_notice_fade(); }
                     self.render_if_settled(gfx, data);
                 }
             }
@@ -762,6 +766,14 @@ impl Island {
                     self.render_if_settled(gfx, data);
                 }
                 return None;
+            }
+            OUTSIDE_CLICK => {
+                if self.view.expanded && self.menus == 0 && !self.drop_hover {
+                    // 바깥 클릭이 선택한 창에 포커스를 맡긴다.
+                    self.previous_foreground = HWND::default();
+                    self.press_point = None;
+                    self.collapse(gfx, data, true);
+                }
             }
             hotzone::MESSAGE => {
                 self.evaluate_full_screen(gfx, data);
@@ -968,6 +980,7 @@ impl Island {
         if self.visible_tab == tab {
             return;
         }
+        self.stop_notice_fade();
         self.visible_tab = tab;
         if tab != Some(Tab::Clipboard) {
             self.clear_search();
@@ -1229,6 +1242,28 @@ impl Island {
         self.view.hits.iter().rev().find(|hit| hit.contains(x, y)).map(|hit| hit.target)
     }
 
+    fn stop_notice_fade(&mut self) {
+        self.kill_timer(TIMER_NOTICE_FADE);
+        self.view.interaction.notice_hover = Default::default();
+    }
+
+    fn fade_notice(&mut self, data: &IslandData, before: Option<Target>, after: Option<Target>) {
+        if self.visible_tab != Some(Tab::Notifications) || self.reduced_motion || self.palette.high_contrast {
+            return;
+        }
+        let notice_id = |target| match target {
+            Some(Target::Item(Tab::Notifications, i) | Target::ItemAction(Tab::Notifications, i, _)) =>
+                data.modules.notifications.as_ref()?.notices.get(usize::from(i)).map(|notice| notice.id),
+            _ => None,
+        };
+        let (old, new) = (notice_id(before), notice_id(after));
+        if old == new { return; }
+        self.view.interaction.notice_hover.transition(old, new, Instant::now());
+        if unsafe { SetTimer(self.hwnd, TIMER_NOTICE_FADE, 16, None) } == 0 {
+            self.stop_notice_fade();
+        }
+    }
+
     fn mouse_move(&mut self, gfx: &Gfx, data: &IslandData, point: (f32, f32)) {
         if !self.tracking {
             self.tracking = true;
@@ -1256,7 +1291,11 @@ impl Island {
         let prev_point = self.view.interaction.pointer;
         self.view.interaction.pointer = Some(point);
         // 버튼 모양(마우스를 올림) 또는 Liquid Glass 동적 반사광 갱신
-        let hover_changed = self.view.expanded && self.target_at(point) != before;
+        let after = self.target_at(point);
+        let hover_changed = self.view.expanded && after != before;
+        if hover_changed {
+            self.fade_notice(data, before, after);
+        }
         let glass_glint = Self::glass_mode(data.settings) == Some(blur::GlassMode::Liquid)
             && !self.palette.high_contrast
             && !self.animating
@@ -1271,6 +1310,8 @@ impl Island {
     }
 
     fn mouse_left(&mut self, gfx: &Gfx, data: &IslandData) {
+        let before = self.view.interaction.pointer.and_then(|point| self.target_at(point));
+        self.fade_notice(data, before, None);
         self.tracking = false;
         self.mouse_inside = false;
         if self.view.flash.is_some() { unsafe { SetTimer(self.hwnd, TIMER_FLASH, 1500, None) }; }
@@ -1331,6 +1372,12 @@ impl Island {
                     }
                     self.render(gfx, data);
                 }
+            }
+            TIMER_NOTICE_FADE => {
+                if !self.view.interaction.notice_hover.tick(Instant::now()) {
+                    self.kill_timer(TIMER_NOTICE_FADE);
+                }
+                self.render_if_settled(gfx, data);
             }
             TIMER_ANIMATE => self.tick(gfx, data),
             TIMER_HOVER => {
@@ -1666,7 +1713,7 @@ mod desktop {
 
 impl Drop for Island {
     fn drop(&mut self) {
-        for id in [TIMER_ANIMATE, TIMER_HOVER, TIMER_LEAVE, TIMER_FLASH, TIMER_CLOCK, TIMER_SINK, TIMER_VISIBILITY, TIMER_PEEK] {
+        for id in [TIMER_ANIMATE, TIMER_HOVER, TIMER_LEAVE, TIMER_FLASH, TIMER_CLOCK, TIMER_SINK, TIMER_VISIBILITY, TIMER_PEEK, TIMER_NOTICE_FADE] {
             self.kill_timer(id);
         }
         // 앱바·끌어 놓기 등록을 먼저 지운다
@@ -1758,11 +1805,18 @@ fn native_island_transitions() {
         let mut island = Island::create(Some(proc), options).unwrap();
         island.start(&gfx, &data);
         assert!(!island.hidden);
-        island.flash(&gfx, &data, Flash {
+        let short = Flash {
             icon: FlashIcon::Notice { id: 0, app_id: String::new(), logo: None, time: data.now, count: 1, body: "알림 닫기 테스트".into() },
             title: "Mactatus".into(), detail: None, level: None, tab: Some(Tab::Notifications), duration_ms: 4000,
-        });
+        };
+        let mut long = short.clone();
+        if let FlashIcon::Notice { body, .. } = &mut long.icon { *body = "긴 알림 ".repeat(40); }
+        island.flash(&gfx, &data, long);
         island.animate_to(&gfx, &data, false);
+        assert_eq!((island.width.value, island.height.value), (412.0, 128.0));
+        island.flash(&gfx, &data, short);
+        island.animate_to(&gfx, &data, false);
+        assert!(island.height.value > 76.0 && island.height.value < 128.0);
         assert!(island.view.flash.is_some() && island.raised);
         assert!(island.height.value > COMPACT_HEIGHT as f32);
         for msg in [WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP] {
@@ -1801,7 +1855,37 @@ fn native_island_transitions() {
         println!("Expanded animate blur tick={frame_us}us");
         island.animate_to(&gfx, &data, false);
         println!("System tab blur={}", island.blur.visible());
-        island.collapse(&gfx, &data, true);
+        // 휠 호출을 꺼도 바깥 클릭으로 접는다. 메뉴나 파일 드래그 중에는 유지한다.
+        island.options.hotzone = false;
+        island.sync_hook();
+        assert!(island.hook.is_some());
+        island.active = true;
+        island.mouse_inside = true;
+        island.menu_opening();
+        island.handle(&gfx, &data, OUTSIDE_CLICK, WPARAM(0), LPARAM(0));
+        assert!(island.view.expanded);
+        island.menu_closed(HWND::default());
+        island.drop_hover = true;
+        island.handle(&gfx, &data, OUTSIDE_CLICK, WPARAM(0), LPARAM(0));
+        assert!(island.view.expanded);
+        island.drop_hover = false;
+        // 실제 HWND 좌표로 안쪽과 바깥쪽을 구분하고 원래 클릭의 위치를 전달하는지 확인한다.
+        use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, MSG, PM_REMOVE, PeekMessageW};
+        let mut bounds = windows::Win32::Foundation::RECT::default();
+        unsafe { GetWindowRect(island.hwnd, &mut bounds).unwrap(); }
+        let mut msg = MSG::default();
+        let hwnd = island.hwnd;
+        let next_click = |msg: &mut MSG| unsafe { PeekMessageW(msg, hwnd, OUTSIDE_CLICK, OUTSIDE_CLICK, PM_REMOVE).as_bool() };
+        hotzone::test_click(POINT { x: (bounds.left + bounds.right) / 2, y: bounds.top + 32 });
+        assert!(!next_click(&mut msg));
+        hotzone::test_click(POINT { x: bounds.left - 20, y: bounds.bottom + 20 });
+        assert!(next_click(&mut msg));
+        assert_eq!((msg.wParam.0 as i32, msg.lParam.0 as i32), (bounds.left - 20, bounds.bottom + 20));
+        island.handle(&gfx, &data, msg.message, msg.wParam, msg.lParam);
+        assert!(!island.view.expanded && island.hook.is_none() && !island.active);
+        assert!(island.previous_foreground.is_invalid());
+        island.options.hotzone = true;
+        island.sync_hook();
         island.animate_to(&gfx, &data, false);
         assert!(!island.raised);
         island.mouse_left(&gfx, &data);

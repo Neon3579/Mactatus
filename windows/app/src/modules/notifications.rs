@@ -103,6 +103,18 @@ static BANNER_HOST: AtomicU32 = AtomicU32::new(0);
 static PUSH_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 impl Notifications {
+    #[cfg(test)]
+    pub fn sample(count: u32) -> Self {
+        let notices = (0..count).map(|id| Notice {
+            id, app: "Example".into(), app_id: String::new(), title: format!("알림 {id}"),
+            body: "테스트 본문".into(), time: 0, logo: None,
+        }).collect();
+        Self {
+            notices, unavailable: false, realtime: false, quiet_mode: false,
+            requests: mpsc::channel().0, hook: HWINEVENTHOOK::default(),
+        }
+    }
+
     pub fn start(post: Post, quiet_mode: bool) -> Notifications {
         PUSH_ACTIVE.store(false, Ordering::Relaxed);
         let (requests, receiver) = mpsc::channel();
