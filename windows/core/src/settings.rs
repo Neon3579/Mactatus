@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::hotkey::Hotkey;
 use crate::json::Json;
-use crate::usage::ProviderId;
+use crate::usage::{LimitPeriod, ProviderId};
 use crate::usage::alerts::AlertSettings;
 
 /// 사용량 알림 영역 아이콘 모양.
@@ -62,6 +62,8 @@ pub struct Settings {
     pub island_preview: bool,
     pub island_alerts: bool,
     pub island_slots: [i32; 4],
+    /// 서비스별 요약 기준(자동, 5시간, 주간). 요약 순서와 독립적으로 보존한다.
+    pub island_periods: [i32; 3],
     pub island_theme: i32,
     pub island_background: i32,
     pub island_accent: i32,
@@ -122,6 +124,7 @@ impl Default for Settings {
             island_preview: true,
             island_alerts: true,
             island_slots: [1, 2, 3, 0],
+            island_periods: [0; 3],
             island_theme: 0,
             island_background: 0x182639,
             island_accent: 0x78CEFF,
@@ -159,7 +162,7 @@ enum Field {
     Hotkey(fn(&mut Settings) -> &mut Hotkey),
 }
 
-const FIELDS: [(&str, Field); 47] = [
+const FIELDS: [(&str, Field); 50] = [
     ("refreshMinutes", Field::Int(|s| &mut s.refresh_minutes)),
     ("alertsEnabled", Field::Bool(|s| &mut s.alerts_enabled)),
     ("warnPercent", Field::Int(|s| &mut s.warn_percent)),
@@ -185,6 +188,9 @@ const FIELDS: [(&str, Field); 47] = [
     ("clipboardGrid", Field::Bool(|s| &mut s.clipboard_grid)),
     ("islandRings", Field::Bool(|s| &mut s.island_rings)),
     ("islandColors", Field::Bool(|s| &mut s.island_colors)),
+    ("islandClaudePeriod", Field::Int(|s| &mut s.island_periods[0])),
+    ("islandCodexPeriod", Field::Int(|s| &mut s.island_periods[1])),
+    ("islandAntigravityPeriod", Field::Int(|s| &mut s.island_periods[2])),
     ("islandSlot1", Field::Int(|s| &mut s.island_slots[0])),
     ("islandSlot2", Field::Int(|s| &mut s.island_slots[1])),
     ("islandSlot3", Field::Int(|s| &mut s.island_slots[2])),
@@ -219,6 +225,14 @@ fn style_index(value: &Json, names: &[&str]) -> Option<Option<usize>> {
 }
 
 impl Settings {
+    pub fn summary_period(&self, provider: ProviderId) -> Option<LimitPeriod> {
+        match self.island_periods[provider.index()] {
+            1 => Some(LimitPeriod::FiveHours),
+            2 => Some(LimitPeriod::Weekly),
+            _ => None,
+        }
+    }
+
     /// 범위를 벗어난 값(손으로 고친 파일 등)을 바로잡는다.
     pub fn normalized(mut self) -> Settings {
         self.refresh_minutes = self.refresh_minutes.clamp(1, 60);
@@ -235,6 +249,9 @@ impl Settings {
         self.island_background &= 0xffffff;
         self.island_accent &= 0xffffff;
         self.island_opacity = self.island_opacity.clamp(20, 100);
+        for period in &mut self.island_periods {
+            if !(0..=2).contains(period) { *period = 0; }
+        }
         for i in 0..4 {
             let id = self.island_slots[i];
             if !(1..SUMMARY_LABELS.len() as i32).contains(&id) || self.island_slots[..i].contains(&id) {

@@ -12,6 +12,8 @@ Mactatus puts system metrics, AI usage limits, music controls, downloads, notifi
 2. Press **Ctrl+Alt+I** to toggle the island. Scroll down at the top center of the main display to bring the summary forward. Click an item to open its tab or click outside to collapse. Right-click a tray icon and choose **설정** for settings.
 3. To see notifications from other apps, allow notification access when Windows asks. Preview cards fit the visible content, up to three body lines and 412×128 DIP. Turning previews off hides the title and body. Notification text stays in memory.
 
+In **다이나믹 아일랜드 → 요약 화면**, select an AI service and set its limit below the slot. Choose **5시간** (five hours), **주간** (weekly) or **자동** (highest usage). The one-line summary shows the service name and percentage. A dash means the selected limit is unavailable.
+
 ### Optional real-time notification events
 
 Run `register-identity.cmd` beside the EXE to register the Windows package identity. Keep the supporting files in place. Developer Mode uses the manifest directly. Otherwise, the Windows SDK tools MakeAppx and SignTool are required. The script signs a sparse package locally and may need administrator rights to add its certificate to the machine’s Trusted People store. It does not sign the EXE.
@@ -45,6 +47,7 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 - 기본적으로 작업 창 뒤에 둔다. **Ctrl+Alt+I**로 바로 펼치거나 접는다. 주 모니터 상단 중앙 200×4 DIP 안에서 휠을 내리면 요약만 맨 위로 올라오고 휠을 올리면 돌아간다. 이 영역에 마우스를 옮기거나 클릭하는 것만으로 호출하지 않는다. 가려진 요약은 0.18초 동안 내려온다. 휠로 올린 요약은 마우스를 올려도 펼쳐지지 않는다. 원하는 항목을 클릭하면 해당 탭이 열린다. 사용하지 않으면 설정 시간(기본 5초) 뒤에 돌아간다.
 - 펼치면 아일랜드가 맨 위에 있고, 기본 설정에서는 접힘 애니메이션이 끝나면 작업 창 뒤로 돌아간다. 알림 카드를 클릭하면 기록을 남기고 요약으로 접는다. 일반 요약의 클릭·마우스 올림은 가리킨 항목, 단축키는 현재 미리보기(알림·다운로드·재생 중인 미디어·첫 요약 항목)에 맞는 탭을 연다.
 - 다이나믹 아일랜드 설정의 요약 화면에서 시스템·노트북·AI 사용량·CPU와 메모리·날짜와 시계 프리셋을 고르거나 직접 네 칸을 구성한다. 시계는 PC의 현지 시각을 24시간제로 보여 주고, 날짜는 월/일 순서다. VRAM은 전용 메모리 사용량, 디스크는 시스템 볼륨 사용률, ↓↑는 송수신 합산 속도다. 음악을 한 칸에 지정하면 재생 중에도 나머지 항목이 유지된다. 설정 미리보기의 숫자는 예시다.
+- 요약 항목에 AI 서비스를 선택하면 바로 아래에서 해당 서비스의 한도 기준을 자동·5시간·주간 중에 고를 수 있다. 자동은 사용률이 가장 높은 한도를 선택한다. 기준은 서비스별로 저장하고 요약에는 서비스 이름과 사용률만 한 줄로 보여 준다. 선택한 기간의 데이터가 없으면 —로 표시한다.
 - 바탕화면에 보이는 요약에 0.2초 마우스를 올리거나 눌러 펼친다. 마우스가 벗어나면 0.4초 뒤 접는다. 키보드로 열었거나 메뉴 사용 중이면 유지한다. 펼친 상태에서 바깥을 클릭하면 즉시 접히고 클릭한 창이 입력을 받는다. 메뉴와 파일 끌기 중에는 접히지 않는다.
 - 상단 휠 호출을 끄면 아일랜드의 알림 자동 표시도 꺼진다. 바깥 클릭으로 접기는 계속 동작한다. 키보드와 알림 영역 아이콘은 계속 쓸 수 있다. Windows 알림 카드는 내용과 줄바꿈에 따라 최대 412×128 DIP까지 커지고 본문은 세 줄까지 표시한다. Windows 알림 미리보기를 끄면 자동 표시에는 앱 이름만 보인다. Windows 자체 알림 설정은 바뀌지 않는다.
 - 클립보드에서 카드·목록을 전환하고 종류별로 거른다. 키보드로 열었을 때 Ctrl+F로 검색하고 화살표 키로 항목을 이동한다. Space로 미리보기를 열고 Esc로 닫는다. 기록을 지워도 스크린샷 원본은 남는다. 최근 스크린샷과 10초 미만 차이로 복사한 동일 파일은 한 장으로 표시하고, 우클릭으로 원본 폴더를 연다. 스크린샷 파일의 휴지통 이동은 파일 우클릭 메뉴에서 별도로 실행한다.

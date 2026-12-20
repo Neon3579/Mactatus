@@ -103,7 +103,7 @@ fn card(ui: &mut Ui, data: &IslandData, id: ProviderId, x: f32, y: f32, width: f
     cy += title_height + 4.0;
 
     if let Some(snapshot) = &state.snapshot {
-        for window in &snapshot.windows {
+        for window in card_windows(id, &snapshot.windows) {
             cy += window_row(ui, window, data.now, left, cy, inner);
         }
         for note in &snapshot.notes {
@@ -124,6 +124,35 @@ fn card(ui: &mut Ui, data: &IslandData, id: ProviderId, x: f32, y: f32, width: f
         cy += height;
     }
     cy + CARD_PADDING - y
+}
+
+// 펼친 카드에서만 Gemini의 두 행을 정렬한다. 다른 모델과 요약의 우선순위는 그대로 둔다.
+fn card_windows(id: ProviderId, windows: &[UsageWindow]) -> impl Iterator<Item = &UsageWindow> {
+    let swap = if id == ProviderId::Gemini {
+        let weekly = windows.iter().position(|w| w.title == "Gemini · 주간");
+        let session = windows.iter().position(|w| w.title == "Gemini · 5시간");
+        weekly.zip(session).filter(|(week, hours)| week < hours)
+    } else {
+        None
+    };
+    windows.iter().enumerate().map(move |(index, window)| match swap {
+        Some((week, hours)) if index == week => &windows[hours],
+        Some((week, hours)) if index == hours => &windows[week],
+        _ => window,
+    })
+}
+
+#[test]
+fn gemini_session_precedes_weekly_in_expanded_card() {
+    let mut rows = ["Gemini · 주간", "Claude·GPT · 주간", "Gemini · 5시간", "Argon · 주간"]
+        .map(|title| UsageWindow::new(title, title, 20.0, None));
+    let ordered = |rows: &[UsageWindow]| card_windows(ProviderId::Gemini, rows)
+        .map(|w| w.title.clone()).collect::<Vec<_>>();
+    let expected = ["Gemini · 5시간", "Claude·GPT · 주간", "Gemini · 주간", "Argon · 주간"];
+    assert_eq!(ordered(&rows), expected);
+    assert_eq!(ordered(&rows[..2]), ["Gemini · 주간", "Claude·GPT · 주간"]);
+    rows.swap(0, 2);
+    assert_eq!(ordered(&rows), expected);
 }
 
 /// 한도 한 줄: 이름 | 퍼센트, 막대, 리셋까지 남은 시간. 높이를 돌려준다.

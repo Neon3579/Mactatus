@@ -73,6 +73,7 @@ pub enum RowId {
     Preview,
     SummaryPreset,
     Summary(usize),
+    SummaryPeriod(usize),
     Rings,
     Colors,
     HideInFullScreen,
@@ -221,6 +222,10 @@ pub fn choice(id: RowId, settings: &Settings) -> Option<(Vec<String>, usize)> {
             Some((names, current))
         }
         RowId::Theme => Some((crate::settings::THEMES.iter().map(|s| s.to_string()).collect(), settings.island_theme as usize)),
+        RowId::SummaryPeriod(provider) => Some((
+            vec!["자동 (가장 높은 사용률)".into(), "5시간".into(), "주간".into()],
+            *settings.island_periods.get(provider)? as usize,
+        )),
         RowId::Summary(slot) => Some((
             crate::settings::SUMMARY_LABELS.iter().map(|s| s.to_string()).collect(),
             *settings.island_slots.get(slot)? as usize,
@@ -251,6 +256,10 @@ pub fn choose(id: RowId, index: usize, settings: &mut Settings) -> bool {
         }
         RowId::Theme if index < crate::settings::THEMES.len() => {
             settings.island_theme = index as i32;
+            true
+        }
+        RowId::SummaryPeriod(provider) if provider < settings.island_periods.len() && index <= 2 => {
+            settings.island_periods[provider] = index as i32;
             true
         }
         RowId::Summary(slot) => {
@@ -346,7 +355,7 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         RowId::Opacity => matches!(settings.island_theme, 1 | 2 | 5),
         RowId::IslandAlerts => island && settings.island_hotzone,
         RowId::Preview => island && settings.island_hotzone && settings.island_alerts,
-        RowId::Hotzone | RowId::SummaryPreset | RowId::Summary(_) | RowId::Rings | RowId::Colors
+        RowId::Hotzone | RowId::SummaryPreset | RowId::Summary(_) | RowId::SummaryPeriod(_) | RowId::Rings | RowId::Colors
         | RowId::HoverExpand
         | RowId::HideInFullScreen
         | RowId::OnDesktop
@@ -535,6 +544,12 @@ fn island(page: &mut Builder, environment: &Environment) {
     page.choice(RowId::SummaryPreset, "프리셋", Some("아래 항목을 바꾸면 조합을 직접 만들 수 있어요."), false);
     for (slot, name) in ["첫 번째 항목", "두 번째 항목", "세 번째 항목", "네 번째 항목"].into_iter().enumerate() {
         page.choice(RowId::Summary(slot), name, None, false);
+        let id = page.settings.island_slots[slot];
+        if (4..=6).contains(&id) {
+            let provider = (id - 4) as usize;
+            let title = ["Claude 한도 기준", "Codex 한도 기준", "Antigravity 한도 기준"][provider];
+            page.choice(RowId::SummaryPeriod(provider), title, None, true);
+        }
     }
     page.toggle(RowId::Colors, "사용률에 따라 색상 변경", None);
     page.toggle(RowId::Rings, "원형 게이지 표시", None);
@@ -641,6 +656,20 @@ mod tests {
         assert_eq!(names[at], "사용자 지정");
         assert!(!choose(id, at, &mut s));
         assert_eq!(s.island_slots, [7, 2, 0, 0]);
+    }
+
+    #[test]
+    fn summary_periods_follow_the_service_across_presets() {
+        let mut s = Settings::default();
+        assert!(choose(RowId::SummaryPreset, 2, &mut s));
+        assert!(choose(RowId::SummaryPeriod(0), 1, &mut s));
+        assert!(choose(RowId::SummaryPeriod(1), 2, &mut s));
+        assert!(!choose(RowId::SummaryPeriod(1), 3, &mut s));
+        assert!(choose(RowId::SummaryPreset, 1, &mut s));
+        assert!(choose(RowId::Summary(0), 5, &mut s));
+        let saved = Settings::from_json(s.to_json().as_bytes()).unwrap();
+        assert_eq!(saved.island_periods, [1, 2, 0]);
+        assert_eq!(choice(RowId::SummaryPeriod(1), &saved).unwrap().1, 2);
     }
 
     #[test]

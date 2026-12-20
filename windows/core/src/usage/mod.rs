@@ -53,7 +53,23 @@ pub struct UsageWindow {
     pub resets_at: Option<i64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitPeriod {
+    FiveHours,
+    Weekly,
+}
+
 impl UsageWindow {
+    // 공급자마다 ID가 다르고 Codex의 primary도 기간이 바뀔 수 있다.
+    // 파서가 표준화한 기간만 사용한다(모델 이름은 앞이나 뒤에 붙는다).
+    pub fn period(&self) -> Option<LimitPeriod> {
+        self.title.split('·').find_map(|part| match part.trim() {
+            "5시간" => Some(LimitPeriod::FiveHours),
+            "주간" => Some(LimitPeriod::Weekly),
+            _ => None,
+        })
+    }
+
     pub fn new(id: impl Into<String>, title: impl Into<String>, used_percent: f64, resets_at: Option<i64>) -> UsageWindow {
         let used_percent = if used_percent.is_nan() { 0.0 } else { used_percent.clamp(0.0, 100.0) };
         UsageWindow { id: id.into(), title: title.into(), used_percent, resets_at }
@@ -74,10 +90,15 @@ pub struct UsageSnapshot {
 impl UsageSnapshot {
     /// 가장 많이 쓴 한도 창(같으면 앞의 것).
     pub fn most_constrained(&self) -> Option<&UsageWindow> {
-        self.windows.iter().fold(None, |best: Option<&UsageWindow>, window| match best {
-            Some(current) if window.used_percent <= current.used_percent => Some(current),
-            _ => Some(window),
-        })
+        self.most_constrained_in(None)
+    }
+
+    pub fn most_constrained_in(&self, period: Option<LimitPeriod>) -> Option<&UsageWindow> {
+        self.windows.iter().filter(|w| period.is_none_or(|p| w.period() == Some(p)))
+            .fold(None, |best: Option<&UsageWindow>, window| match best {
+                Some(current) if window.used_percent <= current.used_percent => Some(current),
+                _ => Some(window),
+            })
     }
 
     pub fn adding_notes(mut self, notes: impl IntoIterator<Item = String>) -> UsageSnapshot {

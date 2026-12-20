@@ -1121,6 +1121,25 @@ impl Canvas<'_> {
         Some(bitmap)
     }
 
+    /// 좁은 설정 창에서도 미리보기 전체가 들어가도록 중심을 고정한 채 축소한다.
+    pub fn fit_width(&self, rect: Rect, available: f32, draw: impl FnOnce()) {
+        if rect.w <= available {
+            return draw();
+        }
+        let scale = available / rect.w;
+        let transform = Matrix3x2 {
+            M11: scale, M12: 0.0, M21: 0.0, M22: scale,
+            M31: rect.center_x() * (1.0 - scale), M32: rect.center_y() * (1.0 - scale),
+        };
+        let mut previous = Matrix3x2::default();
+        unsafe {
+            self.target.GetTransform(&mut previous);
+            self.target.SetTransform(&transform);
+        }
+        draw();
+        unsafe { self.target.SetTransform(&previous); }
+    }
+
     pub fn push_clip(&self, rect: Rect) {
         unsafe { self.target.PushAxisAlignedClip(&rect.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
     }

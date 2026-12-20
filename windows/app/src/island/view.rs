@@ -281,7 +281,7 @@ impl<'a> Compact<'a> {
                 16.0 + 8.0 + ui.text_width(name, value_font()).min(COMPACT_NAME_MAX) + 10.0 + ui.text_width(rate, detail_font())
             }
             Compact::Media { title, .. } => ART_SIZE + 8.0 + ui.text_width(title, value_font()).min(COMPACT_NAME_MAX) + 10.0 + WAVEFORM_WIDTH,
-            Compact::Overview(overview) => overview.width(ui),
+            Compact::Overview(overview) => overview.layout(ui).width,
         }
     }
 }
@@ -316,11 +316,31 @@ struct Overview {
     colors: bool,
 }
 
+struct OverviewLayout {
+    width: f32,
+    cells: [f32; 4],
+    gap: f32,
+    ring_gap: f32,
+    rings: bool,
+    values: [f32; 4],
+}
+
 impl Overview {
     fn from(data: &IslandData) -> Overview {
         let mut parts = Vec::new();
         let mut local = None;
         for slot in data.settings.island_slots {
+            if (4..=6).contains(&slot) {
+                let provider = ProviderId::ALL[(slot - 4) as usize];
+                let period = data.settings.summary_period(provider);
+                let window = data.usage.state(provider).snapshot.as_ref()
+                    .filter(|_| data.settings.is_enabled(provider))
+                    .and_then(|snapshot| snapshot.most_constrained_in(period));
+                let label = mactatus_core::settings::SUMMARY_LABELS[slot as usize];
+                let value = window.map(|w| w.used_percent.round() / 100.0);
+                parts.push((label, SummaryValue::Ratio(value), Tab::Usage));
+                continue;
+            }
             if matches!(slot, 8 | 9) {
                 let civil = local.get_or_insert_with(|| {
                     use mactatus_core::time::{Civil, to_local};
@@ -344,12 +364,6 @@ impl Overview {
                 1 => (data.snapshot.and_then(|s| s.cpu.as_ref()).map(|c| c.total), Tab::System),
                 2 => (data.snapshot.and_then(|s| s.memory.as_ref()).map(|m| m.used_fraction()), Tab::System),
                 3 => (data.snapshot.and_then(|s| s.gpu), Tab::System),
-                4..=6 => {
-                    let provider = ProviderId::ALL[(slot - 4) as usize];
-                    let value = data.usage.headline(|id| id == provider && data.settings.is_enabled(id))
-                        .map(|(_, window)| window.used_percent / 100.0);
-                    (value, Tab::Usage)
-                }
                 11 => (data.snapshot.and_then(|s| s.disk.as_ref()).map(|d| d.used_fraction()), Tab::System),
                 7 => (data.snapshot.and_then(|s| s.battery.as_ref()).map(|b| f64::from(b.percent) / 100.0), Tab::System),
                 _ => continue,
@@ -360,16 +374,39 @@ impl Overview {
         Overview { parts, rings: data.settings.island_rings, colors: data.settings.island_colors }
     }
 
-    fn fixed_width(&self, ui: &Ui) -> f32 {
-        self.parts.iter().map(|(_, value, _)| {
-            let ring = self.rings && matches!(value, SummaryValue::Ratio(_));
-            5.0 + value.width(ui) + if ring { RING_SIZE + RING_GAP } else { 0.0 }
-        }).sum::<f32>() + PART_GAP * self.parts.len().saturating_sub(1) as f32
-    }
-
-    fn width(&self, ui: &Ui) -> f32 {
-        let labels: f32 = self.parts.iter().map(|p| ui.text_width(p.0, label_font())).sum();
-        (labels + self.fixed_width(ui)).min(layout::COMPACT_MAX_WIDTH as f32 - COMPACT_PADDING * 2.0)
+    fn layout(&self, ui: &Ui) -> OverviewLayout {
+        let max = layout::COMPACT_MAX_WIDTH as f32 - COMPACT_PADDING * 2.0;
+        let gaps = self.parts.len().saturating_sub(1) as f32;
+        let mut cells = [0.0; 4];
+        let mut values = [0.0; 4];
+        for (i, (name, value, _)) in self.parts.iter().enumerate() {
+            cells[i] = ui.text_width(name, label_font()) + 5.0;
+            values[i] = value.width(ui);
+        }
+        // 한 줄을 유지한다. 간격을 좁힌 뒤에도 부족할 때만 게이지와 긴 텍스트 폭을 줄인다.
+        for (gap, ring_gap, rings) in [(PART_GAP, RING_GAP, self.rings), (8.0, 3.0, self.rings), (8.0, 0.0, false)] {
+            let mut widths = cells;
+            for (i, (_, value, _)) in self.parts.iter().enumerate() {
+                widths[i] += values[i];
+                if rings && matches!(value, SummaryValue::Ratio(_)) {
+                    widths[i] += RING_SIZE + ring_gap;
+                }
+            }
+            let mut width = widths.iter().sum::<f32>() + gap * gaps;
+            if width > max && (rings || gap == PART_GAP) { continue; }
+            if width > max {
+                let excess = width - max;
+                let flexible = values.iter().map(|v| (v - VALUE_MIN_WIDTH).max(0.0)).sum::<f32>();
+                for i in 0..self.parts.len() {
+                    let cut = (values[i] - VALUE_MIN_WIDTH).max(0.0) * (excess / flexible.max(1.0)).min(1.0);
+                    values[i] -= cut;
+                    widths[i] -= cut;
+                    width -= cut;
+                }
+            }
+            return OverviewLayout { width, cells: widths, gap, ring_gap, rings, values };
+        }
+        unreachable!()
     }
 }
 
@@ -506,11 +543,13 @@ impl IslandView {
         let height = COMPACT_HEIGHT as f32;
         let rect = Rect::new(bounds.center_x() - width / 2.0, bounds.center_y() - height / 2.0, width, height);
         ui.push_clip(bounds);
-        if palette.glass != GlassStyle::None {
-            canvas.soft_pill_shadow(rect, (height / 2.0).min(RADIUS_EXPANDED), backdrop_light);
-        }
-        Self::paint_surface(&ui, settings, rect);
-        Self::paint_compact(&mut ui, compact, 0, rect, false);
+        canvas.fit_width(rect, bounds.w - 12.0, || {
+            if palette.glass != GlassStyle::None {
+                canvas.soft_pill_shadow(rect, (height / 2.0).min(RADIUS_EXPANDED), backdrop_light);
+            }
+            Self::paint_surface(&ui, settings, rect);
+            Self::paint_compact(&mut ui, compact, 0, rect, false);
+        });
         ui.pop_clip();
     }
 
@@ -549,7 +588,7 @@ impl IslandView {
 
     fn paint_compact(ui: &mut Ui, compact: Compact, now: i64, rect: Rect, interactive: bool) {
         let palette = *ui.palette;
-        let content = compact.content_width(ui);
+        let content = if matches!(compact, Compact::Overview(_)) { 0.0 } else { compact.content_width(ui) };
         let mut x = rect.center_x() - content / 2.0;
         let center_y = rect.center_y();
         let line = Rect::new(0.0, rect.y, 0.0, rect.h);
@@ -653,10 +692,10 @@ impl IslandView {
             }
             Compact::Overview(overview) => {
                 let count = overview.parts.len();
-                let label_space = (content - overview.fixed_width(ui)).max(0.0);
-                let labels = overview.parts.iter().map(|p| ui.text_width(p.0, label_font())).sum::<f32>().max(1.0);
+                let layout = overview.layout(ui);
+                x = rect.center_x() - layout.width / 2.0;
                 for (index, &(name, ref part, tab)) in overview.parts.iter().enumerate() {
-                    let left = if index == 0 { rect.x } else { x - PART_GAP / 2.0 };
+                    let left = if index == 0 { rect.x } else { x - layout.gap / 2.0 };
                     let (value, text) = match part {
                         SummaryValue::Ratio(v) => (*v, v.map_or_else(|| "—".into(), format::percent)),
                         SummaryValue::Text(text) => (None, text.clone()),
@@ -669,18 +708,18 @@ impl IslandView {
                     else if severity >= 0.85 && !palette.high_contrast {
                         palette.warning
                     } else { palette.caution };
-                    if overview.rings && matches!(part, SummaryValue::Ratio(_)) {
+                    let cell = layout.cells[index];
+                    let ring = layout.rings && matches!(part, SummaryValue::Ratio(_));
+                    let width = layout.values[index];
+                    let offset = if ring { RING_SIZE + layout.ring_gap } else { 0.0 };
+                    if ring {
                         ui.ring(x + RING_SIZE / 2.0, center_y, RING_SIZE, fraction, color);
-                        x += RING_SIZE + RING_GAP;
                     }
-                    let label = ui.text_width(name, label_font()) * (label_space / labels).min(1.0);
-                    ui.text(name, Rect { x, w: label + 1.0, ..line }, label_font(), palette.secondary, Align::Start);
-                    x += label + 5.0;
-                    let width = part.width(ui);
-                    ui.text(&text, Rect { x, w: width, ..line }, value_font(), color, Align::End);
-                    x += width + PART_GAP;
+                    ui.text(name, Rect { x: x + offset, w: cell - offset - width - 4.0, ..line }, label_font(), palette.secondary, Align::Start);
+                    ui.text(&text, Rect { x: x + cell - width, w: width, ..line }, value_font(), color, Align::End);
+                    x += cell + layout.gap;
                     if interactive {
-                        let right = if index + 1 == count { rect.right() } else { x - PART_GAP / 2.0 };
+                        let right = if index + 1 == count { rect.right() } else { x - layout.gap / 2.0 };
                         ui.hit(Rect::new(left, rect.y, right - left, rect.h), Target::Compact(tab), &format!("{name} {text}"), false);
                     }
                 }
@@ -836,6 +875,51 @@ fn expansion_follows_the_current_preview() {
     for first in [Tab::System, Tab::Usage] {
         let overview = Overview { parts: vec![("first", SummaryValue::Ratio(None), first), ("second", SummaryValue::Ratio(None), Tab::System)], rings: false, colors: false };
         assert_eq!(Compact::Overview(overview).tab(), first);
+    }
+}
+
+#[test]
+fn summary_periods_show_only_matching_windows() {
+    use mactatus_core::usage::{ProviderId, UsageSnapshot, UsageWindow};
+    use windows::Win32::Foundation::HWND;
+
+    let modules = Modules::new(HWND::default(), std::sync::Arc::new(|_| {}));
+    let mut usage = UsageStore::default();
+    usage.finish(ProviderId::Codex, Ok(UsageSnapshot {
+        provider: ProviderId::Codex, source: String::new(), plan: None, notes: vec![], fetched_at: 1,
+        windows: vec![
+            UsageWindow::new("primary", "주간", 81.0, None),
+            UsageWindow::new("secondary", "GPT · 5시간", 23.0, None),
+            UsageWindow::new("extra", "주간 · 모델", 86.0, None),
+        ],
+    }), 1);
+    for (period, expected) in [(0, 0.86), (1, 0.23), (2, 0.86)] {
+        let settings = Settings { island_slots: [5, 4, 0, 0], island_periods: [1, period, 0], ..Default::default() };
+        let data = IslandData { modules: &modules, usage: &usage, snapshot: None, history: &Default::default(), settings: &settings, now: 1 };
+        let overview = Overview::from(&data);
+        assert!(matches!(overview.parts[0], ("Codex", SummaryValue::Ratio(Some(v)), Tab::Usage) if v == expected));
+        assert!(matches!(overview.parts[1], ("Claude", SummaryValue::Ratio(None), Tab::Usage)));
+    }
+}
+
+#[test]
+fn summary_layout_preserves_labels_and_percentages() {
+    use crate::gfx::Gfx;
+    use mactatus_core::settings::SUMMARY_LABELS;
+    let gfx = Gfx::new().unwrap();
+    let state = Interaction::default();
+    let ui = Ui::measuring(&gfx, &Palette::DARK, &state);
+    assert!(ui.text_width("100%", value_font()) <= VALUE_MIN_WIDTH);
+    for slots in [[7, 1, 2, 3], [4, 5, 6, 0], [4, 5, 6, 7]] {
+        let parts = slots.into_iter().filter(|&i| i > 0)
+            .map(|i| (SUMMARY_LABELS[i], SummaryValue::Ratio(Some(1.0)), Tab::System)).collect();
+        let summary = Overview { parts, rings: true, colors: true };
+        let layout = summary.layout(&ui);
+        assert!(layout.width + COMPACT_PADDING * 2.0 <= layout::COMPACT_MAX_WIDTH as f32);
+        for ((label, _, _), width) in summary.parts.iter().zip(layout.cells) {
+            let ring = if layout.rings { RING_SIZE + layout.ring_gap } else { 0.0 };
+            assert!(width >= ui.text_width(label, label_font()) + VALUE_MIN_WIDTH + ring + 5.0);
+        }
     }
 }
 

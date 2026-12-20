@@ -20,7 +20,7 @@ For real-time Windows notification events, run `register-identity.cmd` beside th
 - Otherwise, the Windows SDK tools MakeAppx and SignTool are required. The script signs a sparse package locally. Adding the certificate to the computer’s Trusted People store may require administrator rights. The EXE is unsigned.
 - Before moving or deleting the folder, run `register-identity.cmd -Uninstall` from Command Prompt in that folder. Use administrator rights to remove machine-wide certificate trust. Add `-NoRestart` to skip restarting Mactatus.
 
-For build instructions, see the [Windows guide](https://github.com/Neon3579/Mactatus/blob/v0.2.0/windows/README.md#en). To build the macOS app from source, run `scripts/build.sh release` on macOS.
+For build instructions, see the [Windows guide](https://github.com/Neon3579/Mactatus/blob/v0.2.1/windows/README.md#en). To build the macOS app from source, run `scripts/build.sh release` on macOS.
 
 ## KR
 
@@ -40,4 +40,4 @@ Windows 알림 이벤트를 실시간으로 받으려면 EXE 옆의 `register-id
 - 개발자 모드가 꺼져 있으면 Windows SDK의 MakeAppx와 SignTool이 필요합니다. 스크립트는 로컬에서 외부 위치 패키지에 서명합니다. 컴퓨터의 신뢰할 수 있는 사용자 저장소에 인증서를 추가할 때 관리자 권한이 필요할 수 있습니다. EXE는 서명되지 않았습니다.
 - 폴더를 옮기거나 지우기 전에 해당 폴더의 명령 프롬프트에서 `register-identity.cmd -Uninstall`을 실행하세요. 컴퓨터에 등록된 인증서까지 제거하려면 관리자 권한으로 실행하세요. `-NoRestart`를 추가하면 앱 재시작을 건너뜁니다.
 
-빌드 방법과 기능 설명은 [Windows 가이드](https://github.com/Neon3579/Mactatus/blob/v0.2.0/windows/README.md#kr)에서 확인하세요. macOS 앱은 macOS에서 `scripts/build.sh release`로 빌드합니다.
+빌드 방법과 기능 설명은 [Windows 가이드](https://github.com/Neon3579/Mactatus/blob/v0.2.1/windows/README.md#kr)에서 확인하세요. macOS 앱은 macOS에서 `scripts/build.sh release`로 빌드합니다.
