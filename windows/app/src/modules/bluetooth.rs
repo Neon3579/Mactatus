@@ -403,7 +403,7 @@ fn read_string(set: HDEVINFO, data: &SP_DEVINFO_DATA, key: &DEVPROPKEY) -> Optio
     if kind != DEVPROP_TYPE_STRING {
         return None;
     }
-    let units: Vec<u16> = buffer.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
+    let units: Vec<u16> = buffer.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
     let text = String::from_utf16_lossy(&units);
     (!text.trim().is_empty()).then_some(text)
 }

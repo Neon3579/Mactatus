@@ -481,10 +481,10 @@ impl Parser<'_> {
             self.digits();
         }
         let text = std::str::from_utf8(&self.data[start..self.pos]).ok()?;
-        if integral {
-            if let Ok(value) = text.parse::<i64>() {
-                return Some(Json::Int(value));
-            }
+        if integral
+            && let Ok(value) = text.parse::<i64>()
+        {
+            return Some(Json::Int(value));
         }
         text.parse::<f64>().ok().filter(|value| value.is_finite()).map(Json::Float)
     }

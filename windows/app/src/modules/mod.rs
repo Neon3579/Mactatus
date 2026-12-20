@@ -147,7 +147,12 @@ impl Modules {
     pub fn apply(&mut self, settings: &Settings) {
         let island = settings.island_enabled;
         let (hwnd, post) = (self.hwnd, self.post.clone());
-        toggle(&mut self.notifications, island && settings.notifications_enabled, || Notifications::start(post.clone()));
+        toggle(&mut self.notifications, island && settings.notifications_enabled, || {
+            Notifications::start(post.clone(), settings.notifications_quiet_mode)
+        });
+        if let Some(notifications) = &mut self.notifications {
+            notifications.set_quiet_mode(settings.notifications_quiet_mode);
+        }
         toggle(&mut self.media, island && settings.media_enabled, || Media::start(post.clone()));
         toggle(&mut self.status, island && settings.status_enabled, || Status::start(hwnd, settings.status_volume, &post));
         if let Some(status) = &mut self.status {
@@ -640,9 +645,13 @@ impl Modules {
                 }
             },
             Target::Item(Tab::Notifications, index) => {
-                if let Some(notice) = self.notifications.as_ref().and_then(|module| module.notices.get(usize::from(index))) {
-                    crate::shell::open_app(&notice.app_id);
-                    response.collapse = true;
+                if let Some(module) = &mut self.notifications {
+                    let idx = usize::from(index);
+                    if let Some((app_id, app_name)) = module.notices.get(idx).map(|n| (n.app_id.clone(), n.app.clone())) {
+                        module.remove(idx);
+                        crate::shell::open_app(&app_id, &app_name);
+                        response.collapse = true;
+                    }
                 }
             }
             // 최근 다운로드의 폴더에서 보기
@@ -720,6 +729,15 @@ impl Modules {
         self.request_icons();
         self.signals.push(Signal::Changed);
         response
+    }
+
+    /// 플래시 알림을 클릭했을 때 알림 목록·알림 센터에서 닫고 해당 앱을 앞으로 띄운다.
+    pub fn open_notification(&mut self, id: u32, app_id: &str, app_name: &str) {
+        if let Some(module) = &mut self.notifications {
+            module.remove_by_id(id);
+            self.signals.push(Signal::Changed);
+        }
+        crate::shell::open_app(app_id, app_name);
     }
 
     /// 재생 위치 막대를 누름(0~1).

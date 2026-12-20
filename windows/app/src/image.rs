@@ -168,7 +168,7 @@ fn write_png(stream: &IStream, width: u32, height: u32, premultiplied: &[u8]) ->
     }
     // PNG는 알파를 곱하지 않은 값을 쓴다
     let mut pixels = premultiplied[..total].to_vec();
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         let alpha = u32::from(pixel[3]);
         if alpha != 0 && alpha != 255 {
             for channel in &mut pixel[..3] {

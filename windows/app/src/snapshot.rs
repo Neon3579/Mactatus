@@ -159,7 +159,7 @@ fn save_island(
         ("flash", &data, Still::Flash(flash)),
         ("notification", &data, Still::Flash(Flash {
             icon: island::FlashIcon::Notice {
-                logo: None, time: now, count: 1,
+                id: 0, app_id: String::new(), logo: None, time: now, count: 1,
                 body: "요약 화면과 알림 미리보기를 확인해 주세요. 화면 상단 중앙에서 휠을 내린 뒤 요약을 클릭하면 상세 화면이 열립니다.".into(),
             },
             title: "새 빌드를 확인할 수 있어요".into(), detail: Some("Mactatus".into()),
@@ -177,11 +177,20 @@ fn save_island(
     ];
     let mut ok = true;
     for (name, data, still) in stills {
-        let Some((width, height, pixels)) = island::render_still(gfx, data, still, SCALE) else {
-            ok = false;
-            continue;
-        };
-        for (look, background) in [("light", [0xF3, 0xF3, 0xF3, 0xFF]), ("dark", [0x20, 0x20, 0x20, 0xFF])] {
+        let still_ref = &still;
+        for (look, light, background) in [
+            ("light", true, [0xF3, 0xF3, 0xF3, 0xFF]),
+            ("dark", false, [0x20, 0x20, 0x20, 0xFF]),
+        ] {
+            let cloned = match still_ref {
+                Still::Compact => Still::Compact,
+                Still::Flash(flash) => Still::Flash(flash.clone()),
+                Still::Expanded(tab) => Still::Expanded(*tab),
+            };
+            let Some((width, height, pixels)) = island::render_still_for(gfx, data, cloned, SCALE, light) else {
+                ok = false;
+                continue;
+            };
             let path = folder.join(format!("island-{name}-{look}.png"));
             ok &= save_over(&path, &pixels, width, height, background, (16.0 * SCALE) as i32);
         }
@@ -416,7 +425,7 @@ fn glass_corners_stay_transparent_at_desktop_scales() {
     for scale in [1.0, 1.25, 1.5, 2.0] {
         for still in [Still::Compact, Still::Flash(Flash::usage(true, "테스트".into())), Still::Expanded(Tab::System)] {
             let expanded = matches!(still, Still::Expanded(_));
-            let (w, h, pixels) = island::render_still(&gfx, &data, still, scale).unwrap();
+            let (w, h, pixels) = island::render_still_for(&gfx, &data, still, scale, false).unwrap();
             let alpha = |x, y| pixels[((y * w + x) * 4 + 3) as usize];
             for x in 0..(4.0 * scale) as i32 {
                 for y in 0..(4.0 * scale) as i32 {
@@ -425,7 +434,9 @@ fn glass_corners_stay_transparent_at_desktop_scales() {
                     }
                 }
             }
-            assert!((175..=182).contains(&alpha(w / 2, (3.0 * scale) as i32)));
+            // Liquid Glass는 중심이 실제로 투명해야 뒤의 블러 배경이 비친다(불투명도 70%에서 ~20~35%).
+            let center_alpha = alpha(w / 2, (h / 2).max((6.0 * scale) as i32));
+            assert!((40..=110).contains(&center_alpha), "{scale}x center_alpha={center_alpha}");
             if expanded && scale == 2.0 && let Some(path) = std::env::var_os("MACTATUS_GLASS_PREVIEW") {
                 unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap(); }
                 let saved = save_over(Path::new(&path), &pixels, w, h, [36, 20, 6, 255], 24);

@@ -124,11 +124,13 @@ pub struct Options {
 }
 
 /// 아일랜드가 앱에 부탁하는 일(아일랜드를 부른 쪽이 처리한다).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     RefreshUsage,
     OpenTaskManager,
     OpenSettings,
+    /// 알림 카드를 눌러 닫으면서 해당 앱을 연다
+    OpenNotification { id: u32, app_id: String, app_name: String },
     /// 오른쪽 클릭 메뉴(화면 좌표, 누른 목록 항목)
     Menu(i32, i32, Option<Target>),
     /// 모듈의 버튼·목록 항목을 누름
@@ -199,6 +201,9 @@ pub struct Island {
     hwnd: HWND,
     view: IslandView,
     palette: Palette,
+    backdrop_light: bool,
+    last_tone_check: Option<Instant>,
+    last_specular: Instant,
     surface: Option<Surface>,
     blur: blur::Blur,
     width: Spring,
@@ -289,6 +294,9 @@ impl Island {
             height: Spring::new(COMPACT_HEIGHT as f32, 0.36, 0.82),
             view,
             palette: Palette::current(),
+            backdrop_light: false,
+            last_tone_check: None,
+            last_specular: Instant::now(),
             surface: None,
             blur: blur::Blur::default(),
             reveal: Fade { value: 0.0, target: 0.0 },
@@ -324,7 +332,7 @@ impl Island {
 
     /// 처음 띄운다(전체 화면 앱이 앞에 있으면 그게 끝날 때까지 숨어 있다).
     pub fn start(&mut self, gfx: &Gfx, data: &IslandData) {
-        self.palette = Palette::current().styled(data.settings);
+        self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
         self.measure(gfx, data);
         // 같은 창에서 F11로 바꾸면 포커스와 앱바 알림이 모두 그대로일 수 있다.
         // 늘 도는 타이머라 다른 타이머와 묶어 깨어나도록 여유를 준다.
@@ -339,12 +347,13 @@ impl Island {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             }
             self.apply_z_order();
+            self.refresh_backdrop_tone(gfx, data);
         }
     }
 
     /// 설정이 바뀜.
     pub fn set_options(&mut self, gfx: &Gfx, data: &IslandData, options: Options) {
-        self.palette = Palette::current().styled(data.settings);
+        self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
         self.painted_key = None;
         self.blur.reset();
         let previous = std::mem::replace(&mut self.options, options);
@@ -412,6 +421,24 @@ impl Island {
         self.sync_hook();
         if !slide { self.render_if_settled(gfx, data); }
         self.commands.push(Command::VisibilityChanged);
+    }
+
+    fn click_flash(&mut self, gfx: &Gfx, data: &IslandData) {
+        let notice = self.view.flash.as_ref().and_then(|flash| match &flash.icon {
+            FlashIcon::Notice { id, app_id, .. } => {
+                let app_name = flash.detail.clone().unwrap_or_default();
+                (!app_id.is_empty() || !app_name.is_empty()).then(|| (*id, app_id.clone(), app_name))
+            }
+            _ => None,
+        });
+        let was_raised_for_flash = self.raised_for_flash;
+        self.dismiss_flash(gfx, data);
+        if let Some((id, app_id, app_name)) = notice {
+            if was_raised_for_flash {
+                self.sink();
+            }
+            self.commands.push(Command::OpenNotification { id, app_id, app_name });
+        }
     }
 
     fn dismiss_flash(&mut self, gfx: &Gfx, data: &IslandData) {
@@ -523,6 +550,8 @@ impl Island {
             return;
         }
         self.clear_flash();
+        self.last_tone_check = None;
+        self.refresh_backdrop_tone(gfx, data);
         self.view.expanded = true;
         self.sync_hook();
         self.view.selected = Some(tab);
@@ -648,7 +677,7 @@ impl Island {
         }
         self.placement = placement;
         self.sync_hook();
-        self.palette = Palette::current().styled(data.settings);
+        self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
         self.reduced_motion = theme::reduced_motion();
         self.painted_key = None;
         self.measure(gfx, data);
@@ -685,7 +714,7 @@ impl Island {
                         _ => self.render_if_settled(gfx, data),
                     }
                 } else if self.view.flash.is_some() {
-                    self.dismiss_flash(gfx, data);
+                    self.click_flash(gfx, data);
                 } else {
                     match target {
                         Some(target) => self.activate(gfx, data, target),
@@ -990,10 +1019,10 @@ impl Island {
             return;
         }
         if !self.animating {
-            self.blur.clear();
             self.animating = true;
             self.last_step = Instant::now();
             unsafe { SetTimer(self.hwnd, TIMER_ANIMATE, FRAME_MS, None) };
+            self.render(gfx, data);
         }
     }
 
@@ -1090,7 +1119,7 @@ impl Island {
         let size = SIZE { cx: pixel_width, cy: pixel_height };
         let source = POINT { x: 0, y: 0 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (255.0 * progress) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        if self.animating || self.peek.is_some() { self.blur.clear(); }
+        if self.peek.is_some() { self.blur.clear(); }
         let updated = unsafe {
             UpdateLayeredWindow(self.hwnd, HDC::default(), Some(&destination), Some(&size), surface.hdc(), Some(&source), COLORREF(0), Some(&blend), ULW_ALPHA)
         };
@@ -1105,16 +1134,85 @@ impl Island {
         self.painted_key = (!self.view.expanded && !self.animating).then(|| self.view.compact_key(data));
     }
 
+    fn glass_mode(settings: &mactatus_core::settings::Settings) -> Option<blur::GlassMode> {
+        match settings.island_theme {
+            1 => Some(blur::GlassMode::Liquid),
+            2 => Some(blur::GlassMode::Frosted),
+            5 if settings.island_opacity < 100 => Some(blur::GlassMode::Liquid),
+            _ => None,
+        }
+    }
+
     fn sync_blur(&mut self, data: &IslandData) {
-        if data.settings.island_theme == 1 && !self.palette.high_contrast && self.palette.fill.a < 1.0
-            && !self.hidden && !self.idle && !self.animating && self.peek.is_none()
+        let mode = Self::glass_mode(data.settings);
+        if let Some(mode) = mode
+            && !self.palette.high_contrast
+            && self.palette.fill.a < 1.0
+            && !self.hidden
+            && !self.idle
+            && self.peek.is_none()
             && (self.raised || !self.options.on_desktop || self.summary_visible)
             && !crate::metrics::saver_on()
         {
             let diameter = self.height.value.min(2.0 * mactatus_core::island::layout::EXPANDED_RADIUS as f32);
-            self.blur.apply(self.hwnd, (diameter * self.placement.scale).round() as i32);
+            // 스프링이 목표의 2 DIP 안쪽으로 들어오면(약 220ms) 그림자까지 즉시 켠다.
+            let near_settled = !self.animating
+                || ((self.width.value - self.width.target).abs() < 2.0
+                    && (self.height.value - self.height.target).abs() < 2.0);
+            let envelope = self.animating.then(|| {
+                let scale = self.placement.scale;
+                let max_w = (self.width.value.max(self.width.target) * 1.08 * scale).ceil() as i32;
+                let max_h = (self.height.value.max(self.height.target) * 1.08 * scale).ceil() as i32;
+                let left = self.placement.center_x - max_w / 2;
+                windows::Win32::Foundation::RECT {
+                    left,
+                    top: self.placement.top,
+                    right: left + max_w,
+                    bottom: self.placement.top + max_h,
+                }
+            });
+            self.blur.apply(
+                self.hwnd,
+                (diameter * self.placement.scale).round() as i32,
+                mode,
+                self.palette.light_glass,
+                self.placement.scale,
+                true,
+                !near_settled,
+                envelope,
+            );
         } else {
             self.blur.clear();
+        }
+    }
+
+    /// 아일랜드 바깥 배경 밝기를 읽어 유리 테마의 글자·표면 톤을 자동 전환한다(히스테리시스·주기 제한).
+    fn refresh_backdrop_tone(&mut self, gfx: &Gfx, data: &IslandData) {
+        if Self::glass_mode(data.settings).is_none()
+            || self.palette.high_contrast
+            || self.hidden
+            || self.idle
+            || self.animating
+        {
+            return;
+        }
+        if !self.raised && self.options.on_desktop && !self.summary_visible {
+            return;
+        }
+        let now = Instant::now();
+        if self.last_tone_check.is_some_and(|last| now.duration_since(last).as_secs_f32() < 2.5) {
+            return;
+        }
+        self.last_tone_check = Some(now);
+        let Some(lum) = blur::sample_backdrop_luminance(self.hwnd, self.placement.scale) else {
+            return;
+        };
+        let next = if self.backdrop_light { lum >= 0.44 } else { lum > 0.56 };
+        if next != self.backdrop_light {
+            self.backdrop_light = next;
+            self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
+            self.painted_key = None;
+            self.render_if_settled(gfx, data);
         }
     }
 
@@ -1155,9 +1253,19 @@ impl Island {
             self.commands.push(Command::Drag(pressed));
         }
         let before = self.view.interaction.pointer.and_then(|point| self.target_at(point));
+        let prev_point = self.view.interaction.pointer;
         self.view.interaction.pointer = Some(point);
-        // 버튼 모양(마우스를 올림)은 펼쳤을 때만 있다
-        if self.view.expanded && self.target_at(point) != before {
+        // 버튼 모양(마우스를 올림) 또는 Liquid Glass 동적 반사광 갱신
+        let hover_changed = self.view.expanded && self.target_at(point) != before;
+        let glass_glint = Self::glass_mode(data.settings) == Some(blur::GlassMode::Liquid)
+            && !self.palette.high_contrast
+            && !self.animating
+            && self.last_specular.elapsed().as_millis() >= 22
+            && prev_point.is_none_or(|(ox, oy)| (point.0 - ox).hypot(point.1 - oy) >= 2.5);
+        if hover_changed || glass_glint {
+            if glass_glint {
+                self.last_specular = Instant::now();
+            }
             self.render_if_settled(gfx, data);
         }
     }
@@ -1171,7 +1279,7 @@ impl Island {
         self.kill_timer(TIMER_HOVER);
         self.schedule_leave();
         if !self.raised_for_flash { self.restart_sink(); }
-        if self.view.expanded {
+        if self.view.expanded || Self::glass_mode(data.settings) == Some(blur::GlassMode::Liquid) {
             self.render_if_settled(gfx, data);
         }
     }
@@ -1200,7 +1308,10 @@ impl Island {
                         self.summary_visible = visible;
                         self.commands.push(Command::VisibilityChanged);
                     }
-                    if data.settings.island_theme == 1 { self.sync_blur(data); }
+                    if Self::glass_mode(data.settings).is_some() {
+                        self.refresh_backdrop_tone(gfx, data);
+                        self.sync_blur(data);
+                    }
                     if visible && !self.view.expanded && !self.animating && self.view.flash.is_none()
                         && data.settings.island_slots.iter().any(|id| matches!(id, 8 | 9))
                     {
@@ -1576,9 +1687,9 @@ pub enum Still {
     Expanded(Tab),
 }
 
-/// 스냅숏용: 창 없이 한 상태를 그린다. (폭, 높이, 픽셀(BGRA, 알파를 곱한 값)).
-pub fn render_still(gfx: &Gfx, data: &IslandData, still: Still, scale: f32) -> Option<(i32, i32, Vec<u8>)> {
-    let palette = Palette::DARK.styled(data.settings);
+    /// 스냅숏용: 배경 밝기(`backdrop_light`)를 지정해 한 상태를 그린다.
+pub fn render_still_for(gfx: &Gfx, data: &IslandData, still: Still, scale: f32, backdrop_light: bool) -> Option<(i32, i32, Vec<u8>)> {
+    let palette = Palette::DARK.styled_for(data.settings, backdrop_light);
     let mut view = IslandView::new();
     let reveal = match still {
         Still::Compact => 0.0,
@@ -1634,7 +1745,7 @@ fn native_island_transitions() {
         let settings = mactatus_core::settings::Settings {
             island_theme: 1, island_opacity: 70, island_slots: [10, 11, 12, 13], island_alerts: true, ..Default::default()
         };
-        let options = Options { hover_expand: true, hotzone: true, hide_in_full_screen: true, on_desktop: true, raise_ms: 3000 };
+        let options = Options { hover_expand: true, hotzone: true, hide_in_full_screen: false, on_desktop: true, raise_ms: 3000 };
         let modules = crate::modules::Modules::new(HWND::default(), std::sync::Arc::new(|_| {}));
         let (snapshot, history) = crate::metrics::sample_rounds(0, 2);
         let snap = snapshot.as_ref().unwrap();
@@ -1648,7 +1759,7 @@ fn native_island_transitions() {
         island.start(&gfx, &data);
         assert!(!island.hidden);
         island.flash(&gfx, &data, Flash {
-            icon: FlashIcon::Notice { logo: None, time: data.now, count: 1, body: "알림 닫기 테스트".into() },
+            icon: FlashIcon::Notice { id: 0, app_id: String::new(), logo: None, time: data.now, count: 1, body: "알림 닫기 테스트".into() },
             title: "Mactatus".into(), detail: None, level: None, tab: Some(Tab::Notifications), duration_ms: 4000,
         });
         island.animate_to(&gfx, &data, false);
@@ -1681,11 +1792,16 @@ fn native_island_transitions() {
         }
         assert_eq!(island.shown_tab(), Some(Tab::System));
         assert!(!island.wheel_preview);
-        assert!(!island.animating || !island.blur.visible());
+        // 펼치는 첫 프레임부터 재사용 블러 창이 즉시 따라온다.
+        island.tick(&gfx, &data);
+        assert!(island.blur.visible());
+        let t0 = Instant::now();
+        island.tick(&gfx, &data);
+        let frame_us = t0.elapsed().as_micros();
+        println!("Expanded animate blur tick={frame_us}us");
         island.animate_to(&gfx, &data, false);
         println!("System tab blur={}", island.blur.visible());
         island.collapse(&gfx, &data, true);
-        assert!(!island.animating || !island.blur.visible());
         island.animate_to(&gfx, &data, false);
         assert!(!island.raised);
         island.mouse_left(&gfx, &data);

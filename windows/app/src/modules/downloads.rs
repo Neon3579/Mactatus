@@ -84,9 +84,9 @@ impl Downloads {
             bytes_per_second: Some(23_400_000.0),
         }];
         let recent = vec![
-            FileEntry { path: format!("C:\\Sample\\회의록 2026-12-18.pdf"), name: "회의록 2026-12-18.pdf".into(), size: 482000, time: now - 3 * 60_000 },
-            FileEntry { path: format!("C:\\Sample\\Mactatus-design.fig"), name: "Mactatus-design.fig".into(), size: 12400000, time: now - 50 * 60_000 },
-            FileEntry { path: format!("C:\\Sample\\photo_0412.jpg"), name: "photo_0412.jpg".into(), size: 3100000, time: now - 1560 * 60_000 },
+            FileEntry { path: "C:\\Sample\\회의록 2026-12-18.pdf".to_string(), name: "회의록 2026-12-18.pdf".into(), size: 482000, time: now - 3 * 60_000 },
+            FileEntry { path: "C:\\Sample\\Mactatus-design.fig".to_string(), name: "Mactatus-design.fig".into(), size: 12400000, time: now - 50 * 60_000 },
+            FileEntry { path: "C:\\Sample\\photo_0412.jpg".to_string(), name: "photo_0412.jpg".into(), size: 3100000, time: now - 1560 * 60_000 },
         ];
         Downloads {
             hwnd: HWND::default(),

@@ -8,7 +8,7 @@ use crate::gfx::{Align, Font, Rect};
 use crate::modules::clipboard::VISIBLE_ROWS;
 use crate::modules::icons::Look;
 
-use super::ui::{Target, Ui};
+use super::ui::{GlassStyle, Target, Ui};
 use super::view::{IslandData, Tab, ago, heading};
 
 const HEADER_HEIGHT: f32 = 30.0;
@@ -53,9 +53,18 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
     let field = Rect::new(right - SEARCH_WIDTH, y, SEARCH_WIDTH, HEADER_HEIGHT);
     let focused = ui.has_focus(Target::Search);
     let state = ui.hit(field, Target::Search, "클립보드 기록 검색", true);
-    ui.fill_rounded(field, 4.0, if state.hovered || focused { palette.button_hover } else { palette.button });
-    ui.stroke_rounded(field, 4.0, palette.button_stroke, 1.0);
-    if focused {
+    let field_r = match palette.glass {
+        GlassStyle::Liquid => field.h / 2.0,
+        GlassStyle::Frosted => 8.0,
+        GlassStyle::None => 4.0,
+    };
+    ui.fill_rounded(field, field_r, if state.hovered || focused { palette.button_hover } else { palette.button });
+    if palette.glass == GlassStyle::Liquid {
+        ui.glass_edge(field, field_r, if focused || state.hovered { 0.95 } else { 0.65 });
+    } else {
+        ui.stroke_rounded(field, field_r, palette.button_stroke, 1.0);
+    }
+    if focused && palette.glass != GlassStyle::Liquid {
         // 글자를 받는 중: 아래쪽에 강조 선(Fluent 입력 칸)
         ui.fill_rounded(Rect::new(field.x + 1.0, field.bottom() - 2.0, field.w - 2.0, 2.0), 1.0, palette.focus);
     }
@@ -86,7 +95,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
         let r = Rect::new(fx, cy, ui.text_width(label, font) + 20.0, 26.0);
         ui.subtle_button(r, Target::Action(Tab::Clipboard, 10 + i as u8), label, selected);
         ui.text(label, r, font, if selected { palette.text } else { palette.secondary }, Align::Center);
-        if selected {
+        if selected && palette.glass != GlassStyle::Liquid {
             ui.fill_rounded(Rect::new(fx + 10.0, r.bottom() - 2.0, r.w - 20.0, 2.0), 1.0, palette.focus);
         }
         fx = r.right() + 4.0;

@@ -192,7 +192,7 @@ fn to_icon(pixels: &[u8], width: i32, height: i32) -> Option<HICON> {
     for row in 0..height as usize {
         let source = &pixels[row * stride..(row + 1) * stride];
         let destination = &mut target[(height as usize - 1 - row) * stride..][..stride];
-        for (from, to) in source.chunks_exact(4).zip(destination.chunks_exact_mut(4)) {
+        for (from, to) in source.as_chunks::<4>().0.iter().zip(destination.as_chunks_mut::<4>().0) {
             // Direct2D는 미리 곱한 알파를 쓰고, 아이콘은 곱하지 않은 알파를 쓴다
             let alpha = u32::from(from[3]);
             if alpha == 0 || alpha == 255 {

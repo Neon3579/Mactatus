@@ -76,7 +76,7 @@ impl Opened {
 
     pub fn text(&self) -> Option<String> {
         let bytes = self.bytes_up_to(u32::from(CF_UNICODETEXT.0), 4 << 20)?;
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).take_while(|unit| *unit != 0).collect();
         Some(String::from_utf16_lossy(&units))
     }
 
@@ -215,7 +215,7 @@ fn dib(image: &Image) -> Option<Vec<u8>> {
     bytes.extend(((row_bytes * height) as u32).to_le_bytes());
     bytes.extend([0u8; 16]);
     for row in (0..height).rev() {
-        for pixel in image.pixels[row * row_bytes..(row + 1) * row_bytes].chunks_exact(4) {
+        for pixel in image.pixels[row * row_bytes..(row + 1) * row_bytes].as_chunks::<4>().0 {
             let alpha = u32::from(pixel[3]);
             let channel = |value: u8| if alpha == 0 || alpha == 255 { value } else { (u32::from(value) * 255 / alpha).min(255) as u8 };
             bytes.extend([channel(pixel[0]), channel(pixel[1]), channel(pixel[2]), pixel[3]]);

@@ -711,6 +711,10 @@ impl App {
                 };
                 self.open_settings(Some(page));
             }
+            island::Command::OpenNotification { id, app_id, app_name } => {
+                self.modules.open_notification(id, &app_id, &app_name);
+                self.module_signals();
+            }
             island::Command::Menu(x, y, target) => self.pending_menu = Some((x, y, target)),
             island::Command::Activate(Target::Action(Tab::Clipboard, 1)) => {
                 self.change_settings(|s| s.clipboard_grid = !s.clipboard_grid);
@@ -825,6 +829,7 @@ impl App {
                 s.island_opacity = defaults.island_opacity;
             }),
             Request::Button(RowId::OpenStartupApps) => crate::autostart::open_startup_settings(),
+            Request::Button(RowId::OpenNotificationSettings) => crate::shell::open_uri("ms-settings:notifications"),
             Request::Button(_) => {}
             Request::Hotkey(hotkey) => self.change_settings(|settings| settings.island_hotkey = hotkey),
             Request::Capturing(capturing) => {
@@ -1040,10 +1045,10 @@ impl App {
         let fresh = result.is_ok();
         self.usage.finish(id, result, time::now_ms());
         self.usage_changed();
-        if fresh {
-            if let Some(snapshot) = self.usage.state(id).snapshot.clone() {
-                self.send_alerts(&snapshot);
-            }
+        if fresh
+            && let Some(snapshot) = self.usage.state(id).snapshot.clone()
+        {
+            self.send_alerts(&snapshot);
         }
         if !self.usage.is_refreshing() {
             self.refresh_finished();

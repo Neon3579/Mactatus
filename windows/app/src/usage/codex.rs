@@ -51,7 +51,7 @@ fn rate_limits(timeout: Duration) -> Result<Json, UsageIssue> {
         process::Session::start(&codex, &["-s", "read-only", "-a", "never", "app-server"]).ok_or_else(|| UsageIssue::failed("codex를 실행하지 못했어요."))?;
     let no_answer = || UsageIssue::failed("codex가 사용량을 돌려주지 않았어요.");
     let messages = [
-        r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"mactatus","version":"0.1.0"}}}"#,
+        concat!(r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"mactatus","version":""#, env!("CARGO_PKG_VERSION"), r#""}}}"#),
         r#"{"method":"initialized"}"#,
         r#"{"id":2,"method":"account/rateLimits/read"}"#,
     ];

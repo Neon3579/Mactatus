@@ -79,6 +79,8 @@ pub struct Settings {
     pub island_raise_seconds: i32,
     /// 다른 앱의 Windows 알림도 아일랜드에 보일지
     pub notifications_enabled: bool,
+    /// Windows 방해 금지·배너 끄기 상태에서도 아일랜드에 알림을 띄울지(패키지 신원이 없으면 2초 폴백)
+    pub notifications_quiet_mode: bool,
     pub media_enabled: bool,
     pub downloads_enabled: bool,
     pub file_tray_enabled: bool,
@@ -132,6 +134,7 @@ impl Default for Settings {
             island_hotkey: Hotkey::DEFAULT,
             island_raise_seconds: 5,
             notifications_enabled: true,
+            notifications_quiet_mode: false,
             media_enabled: true,
             downloads_enabled: true,
             file_tray_enabled: true,
@@ -156,7 +159,7 @@ enum Field {
     Hotkey(fn(&mut Settings) -> &mut Hotkey),
 }
 
-const FIELDS: [(&str, Field); 46] = [
+const FIELDS: [(&str, Field); 47] = [
     ("refreshMinutes", Field::Int(|s| &mut s.refresh_minutes)),
     ("alertsEnabled", Field::Bool(|s| &mut s.alerts_enabled)),
     ("warnPercent", Field::Int(|s| &mut s.warn_percent)),
@@ -192,6 +195,7 @@ const FIELDS: [(&str, Field); 46] = [
     ("islandHotkey", Field::Hotkey(|s| &mut s.island_hotkey)),
     ("islandRaiseSeconds", Field::Int(|s| &mut s.island_raise_seconds)),
     ("notificationsEnabled", Field::Bool(|s| &mut s.notifications_enabled)),
+    ("notificationsQuietMode", Field::Bool(|s| &mut s.notifications_quiet_mode)),
     ("mediaEnabled", Field::Bool(|s| &mut s.media_enabled)),
     ("downloadsEnabled", Field::Bool(|s| &mut s.downloads_enabled)),
     ("fileTrayEnabled", Field::Bool(|s| &mut s.file_tray_enabled)),
@@ -523,8 +527,9 @@ pub const THEMES: [&str; 6] = ["Classic Black", "Liquid Glass", "Frosted Glass",
 
 #[test]
 fn appearance_roundtrip() {
-    let s = Settings { island_theme: 5, island_background: 0xabcdef, island_accent: 0x113355, island_opacity: 3, clipboard_grid: false, ..Settings::default() };
+    let s = Settings { island_theme: 5, island_background: 0xabcdef, island_accent: 0x113355, island_opacity: 3, clipboard_grid: false, notifications_quiet_mode: true, ..Settings::default() };
     let decoded = Settings::from_json(s.to_json().as_bytes()).unwrap();
     assert_eq!(decoded, s.normalized());
     assert_eq!(decoded.island_opacity, 20);
+    assert!(decoded.notifications_quiet_mode);
 }

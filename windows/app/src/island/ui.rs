@@ -12,6 +12,14 @@ use crate::theme;
 
 use super::view::Tab;
 
+/// 유리 표면 종류(고대비·기본 테마는 `None`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlassStyle {
+    None,
+    Liquid,
+    Frosted,
+}
+
 /// 아일랜드의 색. 바탕은 맥 노치처럼 순수 검정(디자인 규칙의 예외)이고, 그 위의 색은 Windows 11 Fluent 다크 테마 값이다.
 /// 고대비에서는 시스템 색을 쓴다.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,6 +48,11 @@ pub struct Palette {
     pub warning: Color,
     pub critical: Color,
     pub high_contrast: bool,
+    pub glass: GlassStyle,
+    /// 유리 배경이 밝은 쪽인지(밝은 배경 → 어두운 글자, 어두운 배경 → 흰 글자).
+    pub light_glass: bool,
+    /// 투명 유리 위에서 글자가 배경 색에 묻히지 않게 까는 은은한 광학 그림자/후광.
+    pub text_shadow: Option<Color>,
 }
 
 impl Palette {
@@ -67,6 +80,9 @@ impl Palette {
         warning: Color::hex(0xFFAA59),
         critical: Color::hex(0xFF99A4),
         high_contrast: false,
+        glass: GlassStyle::None,
+        light_glass: false,
+        text_shadow: None,
     };
 
     /// 지금 설정에 맞는 색.
@@ -74,14 +90,137 @@ impl Palette {
         if theme::high_contrast() { Palette::high_contrast() } else { Palette::DARK }
     }
 
-    pub fn styled(mut self, settings: &mactatus_core::settings::Settings) -> Self {
+    #[cfg(test)]
+    pub fn styled(self, settings: &mactatus_core::settings::Settings) -> Self {
+        self.styled_for(settings, false)
+    }
+
+    pub fn styled_for(mut self, settings: &mactatus_core::settings::Settings, backdrop_light: bool) -> Self {
         if self.high_contrast { return self; }
         let opacity = settings.island_opacity as f32 / 100.0;
         let accent = Color::hex(settings.island_accent as u32);
         self.focus = accent;
+        let custom_glass = settings.island_theme == 5 && settings.island_opacity < 100;
+        self.glass = match settings.island_theme {
+            1 => GlassStyle::Liquid,
+            2 => GlassStyle::Frosted,
+            5 if custom_glass => GlassStyle::Liquid,
+            _ => GlassStyle::None,
+        };
+        if matches!(settings.island_theme, 1 | 2) || custom_glass {
+            // 유리 테마(및 불투명도 100% 미만 Custom)는 진짜 투명 유리로 뒤 블러 배경을 선명하게 통과시킨다.
+            // Custom은 사용자가 고른 색을 틴트 리퀴드 글래스 색감으로 그대로 살린다.
+            let t = ((settings.island_opacity - 20) as f32 / 80.0).clamp(0.0, 1.0);
+            let desktop = if backdrop_light { Color::WHITE } else { Color::BLACK };
+            let (fill, light_ink) = if custom_glass {
+                let tint = Color::hex(settings.island_background as u32).alpha(0.16 + 0.36 * t);
+                let shown = tint.over(desktop);
+                (tint, shown.contrast(Color::BLACK) >= shown.contrast(Color::WHITE))
+            } else if settings.island_theme == 1 {
+                let fill = if backdrop_light {
+                    Color::hex(0xF6FAFF).alpha(0.14 + 0.24 * t)
+                } else {
+                    Color::hex(0x162030).alpha(0.16 + 0.18 * t)
+                };
+                (fill, backdrop_light)
+            } else {
+                let fill = if backdrop_light {
+                    Color::hex(0xF2F5FA).alpha(0.28 + 0.30 * t)
+                } else {
+                    Color::hex(0x202734).alpha(0.26 + 0.28 * t)
+                };
+                (fill, backdrop_light)
+            };
+            self.fill = fill;
+            self.light_glass = light_ink;
+            if self.glass == GlassStyle::Liquid {
+                if light_ink {
+                    let ink = Color::hex(0x0A101C);
+                    self.stroke = Color::WHITE.alpha(0.45);
+                    self.text = ink;
+                    self.secondary = Color::hex(0x1B263B).alpha(0.86);
+                    self.tertiary = Color::hex(0x2E3D56).alpha(0.74);
+                    self.card = Color::WHITE.alpha(0.30);
+                    self.card_stroke = Color::WHITE.alpha(0.40);
+                    self.track = ink.alpha(0.15);
+                    self.hover = Color::WHITE.alpha(0.36);
+                    self.pressed = Color::WHITE.alpha(0.22);
+                    self.button = Color::WHITE.alpha(0.30);
+                    self.button_hover = Color::WHITE.alpha(0.44);
+                    self.button_pressed = Color::WHITE.alpha(0.22);
+                    self.button_stroke = Color::WHITE.alpha(0.40);
+                    self.success = Color::hex(0x0E7A40);
+                    self.caution = Color::hex(0x9E5700);
+                    self.warning = Color::hex(0xB54200);
+                    self.critical = Color::hex(0xC21D37);
+                    self.text_shadow = Some(Color::WHITE.alpha(0.55));
+                } else {
+                    self.stroke = Color::WHITE.alpha(0.38);
+                    self.text = Color::WHITE;
+                    self.secondary = Color::WHITE.alpha(0.88);
+                    self.tertiary = Color::WHITE.alpha(0.70);
+                    self.card = Color::WHITE.alpha(0.12);
+                    self.card_stroke = Color::WHITE.alpha(0.22);
+                    self.track = Color::WHITE.alpha(0.22);
+                    self.hover = Color::WHITE.alpha(0.18);
+                    self.pressed = Color::WHITE.alpha(0.10);
+                    self.button = Color::WHITE.alpha(0.14);
+                    self.button_hover = Color::WHITE.alpha(0.24);
+                    self.button_pressed = Color::WHITE.alpha(0.10);
+                    self.button_stroke = Color::WHITE.alpha(0.24);
+                    self.text_shadow = Some(Color::BLACK.alpha(0.58));
+                }
+            } else if light_ink {
+                let ink = Color::hex(0x0D1420);
+                self.stroke = Color::WHITE.alpha(0.36);
+                self.text = ink;
+                self.secondary = ink.alpha(0.80);
+                self.tertiary = ink.alpha(0.66);
+                self.card = Color::WHITE.alpha(0.42);
+                self.card_stroke = Color::WHITE.alpha(0.36);
+                self.track = ink.alpha(0.14);
+                self.hover = Color::WHITE.alpha(0.42);
+                self.pressed = Color::WHITE.alpha(0.28);
+                self.button = Color::WHITE.alpha(0.36);
+                self.button_hover = Color::WHITE.alpha(0.50);
+                self.button_pressed = Color::WHITE.alpha(0.26);
+                self.button_stroke = Color::WHITE.alpha(0.36);
+                self.success = Color::hex(0x107640);
+                self.caution = Color::hex(0x985400);
+                self.warning = Color::hex(0xAA4200);
+                self.critical = Color::hex(0xBC1F37);
+                self.text_shadow = Some(Color::WHITE.alpha(0.45));
+            } else {
+                self.stroke = Color::WHITE.alpha(0.26);
+                self.text = Color::WHITE;
+                self.secondary = Color::WHITE.alpha(0.86);
+                self.tertiary = Color::WHITE.alpha(0.68);
+                self.card = Color::WHITE.alpha(0.14);
+                self.card_stroke = Color::WHITE.alpha(0.18);
+                self.track = Color::WHITE.alpha(0.20);
+                self.hover = Color::WHITE.alpha(0.16);
+                self.pressed = Color::WHITE.alpha(0.10);
+                self.button = Color::WHITE.alpha(0.14);
+                self.button_hover = Color::WHITE.alpha(0.22);
+                self.button_pressed = Color::WHITE.alpha(0.10);
+                self.button_stroke = Color::WHITE.alpha(0.20);
+                self.text_shadow = Some(Color::BLACK.alpha(0.48));
+            }
+            let bg = self.fill.over(desktop);
+            let ink = if light_ink { Color::BLACK } else { Color::WHITE };
+            let card_bg = self.card.over(bg);
+            let worst = if card_bg.contrast(ink) < bg.contrast(ink) { card_bg } else { bg };
+            self.text = self.text.readable(worst, ink, 4.5);
+            self.secondary = self.secondary.readable(worst, ink, 4.5);
+            self.tertiary = self.tertiary.readable(worst, ink, 4.5);
+            self.focus = accent.readable(worst, ink, 4.5);
+            self.success = self.success.readable(worst, ink, 4.5);
+            self.warning = self.warning.readable(worst, ink, 4.5);
+            self.caution = self.caution.readable(worst, ink, 4.5);
+            self.critical = self.critical.readable(worst, ink, 4.5);
+            return self;
+        }
         self.fill = match settings.island_theme {
-            1 => Color::hex(0x192436).alpha(opacity),
-            2 => Color::hex(0x303440).alpha(opacity),
             3 => { self.stroke = Color::TRANSPARENT; Color::BLACK }
             4 => Color::hex(0xF6F8FC),
             5 => Color::hex(settings.island_background as u32).alpha(opacity),
@@ -114,11 +253,6 @@ impl Palette {
             self.caution = Color::hex(0x985400);
             self.warning = Color::hex(0xA44200);
             self.critical = Color::hex(0xB42338);
-        }
-        if matches!(settings.island_theme, 1 | 2) {
-            self.stroke = white(if settings.island_theme == 1 { 0x69 } else { 0x30 });
-            self.card = white(0x14);
-            self.card_stroke = white(0x20);
         }
         let worst = self.fill.over(if light { Color::BLACK } else { Color::WHITE });
         let ink = if light { Color::BLACK } else { Color::WHITE };
@@ -168,6 +302,9 @@ impl Palette {
             warning: highlight,
             critical: highlight,
             high_contrast: true,
+            glass: GlassStyle::None,
+            light_glass: false,
+            text_shadow: None,
         }
     }
 
@@ -186,9 +323,10 @@ impl Palette {
 #[test]
 fn theme_contrast_survives_both_desktop_extremes() {
     use mactatus_core::settings::Settings;
-    for island_theme in 0..=5 {
+    for island_theme in [0, 3, 4, 5] {
         for island_background in [0xffffff, 0, 0x777777, 0xff0000, 0x182639] {
-            for island_opacity in [20, 55, 85, 100] {
+            let opacities: &[i32] = if island_theme == 5 { &[100] } else { &[20, 55, 85, 100] };
+            for &island_opacity in opacities {
                 let s = Settings { island_theme, island_background, island_opacity, ..Settings::default() };
                 let p = Palette::DARK.styled(&s);
                 for desktop in [Color::BLACK, Color::WHITE] {
@@ -198,6 +336,30 @@ fn theme_contrast_survives_both_desktop_extremes() {
                             assert!(fg.over(bg).contrast(bg) >= 4.499, "{island_theme} {island_background:x} {island_opacity} {fg:?} {bg:?}");
                         }
                         assert!(p.focus.over(bg).contrast(bg) >= 2.999);
+                    }
+                }
+            }
+        }
+    }
+    // 유리 테마와 반투명 Custom(틴트 리퀴드 글래스)은 투명도를 유지하고 배경 밝기에 맞춰 대비를 확보한다.
+    for (island_theme, bg_color) in [(1, 0x182639), (2, 0x182639), (5, 0xa3dcaf), (5, 0x182639), (5, 0xffffff), (5, 0x000000)] {
+        for backdrop_light in [false, true] {
+            let opacities: &[i32] = if island_theme == 5 { &[20, 55, 70] } else { &[20, 55, 70, 100] };
+            for &island_opacity in opacities {
+                let s = Settings { island_theme, island_background: bg_color, island_opacity, ..Settings::default() };
+                let p = Palette::DARK.styled_for(&s, backdrop_light);
+                assert!(p.text_shadow.is_some());
+                if island_theme == 5 {
+                    assert_eq!(p.glass, GlassStyle::Liquid);
+                }
+                if island_theme == 1 && island_opacity <= 70 {
+                    assert!(p.fill.a <= 0.35, "Liquid Glass must remain truly translucent: {}", p.fill.a);
+                }
+                let desktop = if backdrop_light { Color::WHITE } else { Color::BLACK };
+                let fill = p.fill.over(desktop);
+                for bg in [fill, p.card.over(fill)] {
+                    for fg in [p.text, p.secondary, p.tertiary, p.caution, p.warning, p.critical, p.success, p.focus] {
+                        assert!(fg.over(bg).contrast(bg) >= 4.499, "glass {island_theme} #{bg_color:06x} light={backdrop_light} {island_opacity} {fg:?} {bg:?}");
                     }
                 }
             }
@@ -315,15 +477,19 @@ impl<'a> Ui<'a> {
         self.canvas.is_none()
     }
 
+    fn shadow(&self) -> Option<(Color, f32)> {
+        self.palette.text_shadow.map(|color| (color, if self.palette.light_glass { 0.75 } else { 1.0 }))
+    }
+
     pub fn text(&self, text: &str, rect: Rect, font: Font, color: Color, align: Align) {
         if let Some(canvas) = self.canvas {
-            canvas.text(text, rect, font, color, align);
+            canvas.draw_text(text, rect, font, color, align, false, self.shadow());
         }
     }
 
     pub fn limited_text(&self, text: &str, rect: Rect, font: Font, color: Color) {
         if let Some(canvas) = self.canvas {
-            canvas.paragraph(text, rect, font, color, Align::Start);
+            canvas.draw_text(text, rect, font, color, Align::Start, true, self.shadow());
         }
     }
 
@@ -337,14 +503,14 @@ impl<'a> Ui<'a> {
     pub fn paragraph_aligned(&self, text: &str, x: f32, y: f32, width: f32, font: Font, color: Color, align: Align) -> f32 {
         let height = self.gfx.paragraph_height(text, font, width);
         if let Some(canvas) = self.canvas {
-            canvas.paragraph(text, Rect::new(x, y, width, height + 2.0), font, color, align);
+            canvas.draw_text(text, Rect::new(x, y, width, height + 2.0), font, color, align, true, self.shadow());
         }
         height
     }
 
     pub fn glyph(&self, glyph: char, rect: Rect, size: f32, color: Color) {
-        if let Some(canvas) = self.canvas {
-            canvas.glyph(glyph, rect, size, color);
+        if self.canvas.is_some() {
+            self.text(glyph.encode_utf8(&mut [0; 4]), rect, Font::icons(size), color, Align::Center);
         }
     }
 
@@ -356,9 +522,31 @@ impl<'a> Ui<'a> {
         }
     }
 
-    pub fn glass_rim(&self, rect: Rect, radius: f32) {
-        if let Some(canvas) = self.canvas && canvas.glass_rim(rect, radius).is_err() {
+    pub fn liquid_glass_surface(&self, rect: Rect, radius: f32, fill: Color, accent: Color) {
+        if let Some(canvas) = self.canvas
+            && canvas
+                .liquid_glass_surface(rect, radius, fill, accent, self.palette.light_glass, self.state.pointer)
+                .is_err()
+        {
+            canvas.fill_rounded(rect, radius, fill);
             canvas.stroke_rounded(rect, (radius - 0.5).max(0.0), self.palette.stroke, 1.0);
+        }
+    }
+
+    pub fn frosted_glass_surface(&self, rect: Rect, radius: f32, fill: Color) {
+        if let Some(canvas) = self.canvas
+            && canvas.frosted_glass_surface(rect, radius, fill, self.palette.light_glass).is_err()
+        {
+            canvas.fill_rounded(rect, radius, fill);
+            canvas.stroke_rounded(rect, (radius - 0.5).max(0.0), self.palette.stroke, 1.0);
+        }
+    }
+
+    pub fn glass_edge(&self, rect: Rect, radius: f32, strength: f32) {
+        if let Some(canvas) = self.canvas
+            && canvas.glass_edge(rect, radius, strength, self.palette.light_glass).is_err()
+        {
+            canvas.stroke_rounded(rect, radius, self.palette.stroke, 1.0);
         }
     }
 
@@ -419,6 +607,11 @@ impl<'a> Ui<'a> {
     pub fn subtle_button(&mut self, rect: Rect, target: Target, name: &str, selected: bool) -> ButtonState {
         let state = self.hit(rect, target, name, true);
         let palette = *self.palette;
+        let radius = match palette.glass {
+            GlassStyle::Liquid => 10.0,
+            GlassStyle::Frosted => 8.0,
+            GlassStyle::None => 6.0,
+        };
         let fill = if state.pressed {
             Some(palette.pressed)
         } else if state.hovered || selected {
@@ -427,21 +620,29 @@ impl<'a> Ui<'a> {
             None
         };
         if let Some(fill) = fill {
-            self.fill_rounded(rect, 6.0, fill);
+            self.fill_rounded(rect, radius, fill);
+            if palette.glass == GlassStyle::Liquid && (selected || state.hovered) {
+                self.glass_edge(rect, radius, if selected { 0.85 } else { 0.5 });
+            }
         }
         if palette.high_contrast && selected {
-            self.stroke_rounded(rect, 6.0, palette.text, 1.0);
+            self.stroke_rounded(rect, radius, palette.text, 1.0);
         }
         if self.focused(target) {
-            self.focus_ring(rect, 6.0);
+            self.focus_ring(rect, radius);
         }
         state
     }
 
-    /// 보통 버튼(Fluent 기본 버튼: 옅은 면 + 가는 테두리).
+    /// 보통 버튼(Fluent 기본 버튼: 옅은 면 + 가는 테두리, Liquid Glass는 캡슐형 유리 버튼).
     pub fn standard_button(&mut self, rect: Rect, target: Target, label: &str) {
         let state = self.hit(rect, target, label, true);
         let palette = *self.palette;
+        let radius = match palette.glass {
+            GlassStyle::Liquid => (rect.h / 2.0).min(12.0),
+            GlassStyle::Frosted => 6.0,
+            GlassStyle::None => 4.0,
+        };
         let fill = if state.pressed {
             palette.button_pressed
         } else if state.hovered {
@@ -449,12 +650,16 @@ impl<'a> Ui<'a> {
         } else {
             palette.button
         };
-        self.fill_rounded(rect, 4.0, fill);
-        self.stroke_rounded(rect, 4.0, palette.button_stroke, 1.0);
+        self.fill_rounded(rect, radius, fill);
+        if palette.glass == GlassStyle::Liquid {
+            self.glass_edge(rect, radius, if state.hovered { 1.0 } else { 0.72 });
+        } else {
+            self.stroke_rounded(rect, radius, palette.button_stroke, 1.0);
+        }
         let color = if state.pressed { palette.secondary } else { palette.text };
         self.text(label, rect, Font::text(14.0), color, Align::Center);
         if self.focused(target) {
-            self.focus_ring(rect, 4.0);
+            self.focus_ring(rect, radius);
         }
     }
 
@@ -466,11 +671,37 @@ impl<'a> Ui<'a> {
 
     // 작은 부품
 
-    /// 설정 앱처럼 반투명 카드.
+    /// 설정 앱처럼 반투명 카드(유리 테마는 동심 반지름과 은은한 유리 반사 테두리).
     pub fn card(&self, rect: Rect) {
-        self.fill_rounded(rect, 6.0, self.palette.card);
-        if self.palette.card_stroke.a > 0.0 {
-            self.stroke_rounded(rect, 6.0, self.palette.card_stroke, 1.0);
+        match self.palette.glass {
+            GlassStyle::Liquid => {
+                if let Some(canvas) = self.canvas
+                    && canvas
+                        .glass_card(rect, 12.0, self.palette.card, 1.0, self.palette.light_glass, self.state.pointer)
+                        .is_ok()
+                {
+                    return;
+                }
+                self.fill_rounded(rect, 12.0, self.palette.card);
+                self.stroke_rounded(rect, 12.0, self.palette.card_stroke, 1.0);
+            }
+            GlassStyle::Frosted => {
+                if let Some(canvas) = self.canvas
+                    && canvas
+                        .glass_card(rect, 10.0, self.palette.card, 0.65, self.palette.light_glass, None)
+                        .is_ok()
+                {
+                    return;
+                }
+                self.fill_rounded(rect, 10.0, self.palette.card);
+                self.stroke_rounded(rect, 10.0, self.palette.card_stroke, 1.0);
+            }
+            GlassStyle::None => {
+                self.fill_rounded(rect, 6.0, self.palette.card);
+                if self.palette.card_stroke.a > 0.0 {
+                    self.stroke_rounded(rect, 6.0, self.palette.card_stroke, 1.0);
+                }
+            }
         }
     }
 
@@ -534,13 +765,21 @@ impl<'a> Ui<'a> {
     pub fn row(&mut self, rect: Rect, target: Target, name: &str) -> ButtonState {
         let state = self.hit(rect, target, name, true);
         let palette = *self.palette;
+        let radius = match palette.glass {
+            GlassStyle::Liquid => 10.0,
+            GlassStyle::Frosted => 8.0,
+            GlassStyle::None => 6.0,
+        };
         if state.pressed {
-            self.fill_rounded(rect, 6.0, palette.pressed);
+            self.fill_rounded(rect, radius, palette.pressed);
         } else if state.hovered {
-            self.fill_rounded(rect, 6.0, palette.hover);
+            self.fill_rounded(rect, radius, palette.hover);
+            if palette.glass == GlassStyle::Liquid {
+                self.glass_edge(rect, radius, 0.45);
+            }
         }
         if self.focused(target) {
-            self.focus_ring(rect, 6.0);
+            self.focus_ring(rect, radius);
         }
         state
     }

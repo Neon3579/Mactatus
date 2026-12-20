@@ -340,14 +340,14 @@ fn metrics(layout: &IDWriteTextLayout) -> Result<windows::Win32::Graphics::Direc
 fn pick_family(dwrite: &IDWriteFactory, names: &[&str]) -> String {
     unsafe {
         let mut collection = None;
-        if dwrite.GetSystemFontCollection(&mut collection, false).is_ok() {
-            if let Some(collection) = collection {
-                for name in names {
-                    let mut index = 0;
-                    let mut exists = BOOL(0);
-                    if collection.FindFamilyName(&HSTRING::from(*name), &mut index, &mut exists).is_ok() && exists.as_bool() {
-                        return (*name).to_string();
-                    }
+        if dwrite.GetSystemFontCollection(&mut collection, false).is_ok()
+            && let Some(collection) = collection
+        {
+            for name in names {
+                let mut index = 0;
+                let mut exists = BOOL(0);
+                if collection.FindFamilyName(&HSTRING::from(*name), &mut index, &mut exists).is_ok() && exists.as_bool() {
+                    return (*name).to_string();
                 }
             }
         }
@@ -483,24 +483,464 @@ impl Canvas<'_> {
         unsafe { self.target.FillRoundedRectangle(&rounded, self.brush(color)) };
     }
 
-    /// 반사광을 레이어드 창 자체의 둥근 윤곽 안에만 그린다.
-    pub fn glass_rim(&self, rect: Rect, radius: f32) -> Result<()> {
+    /// Apple Liquid Glass 표면(맑은 투명 유리 + 안쪽 가장자리 빛 산란 + 3D 볼록 굴절 음영 +
+    /// 투명 유리 테두리 + 마우스 포인터에 반응하는 동적 스페큘러 반사광).
+    pub fn liquid_glass_surface(
+        &self,
+        rect: Rect,
+        radius: f32,
+        fill: Color,
+        _accent: Color,
+        light: bool,
+        pointer: Option<(f32, f32)>,
+    ) -> Result<()> {
+        use windows::Win32::Graphics::Direct2D::{
+            Common::D2D1_GRADIENT_STOP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+            D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
+        };
+        let op = self.opacity();
+        let a = (fill.a * op).clamp(0.0, 1.0);
+        let outer = D2D1_ROUNDED_RECT { rect: rect.d2d(), radiusX: radius, radiusY: radius };
+        let v_axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: point(rect.x, rect.y),
+            endPoint: point(rect.x, rect.bottom()),
+        };
+        // 포인터가 있으면 커서 방향으로 반사 축이 부드럽게 회전한다.
+        let d_axis = if let Some((px, py)) = pointer {
+            let cx = rect.center_x();
+            let cy = rect.center_y();
+            let dx = (px - cx) / rect.w.max(1.0);
+            let dy = (py - cy) / rect.h.max(1.0);
+            // 기본 좌상단 광원과 커서 방향을 자연스럽게 섞어 중앙에서도 빛이 죽지 않게 한다.
+            let lx = (dx * 1.4 - 0.35).clamp(-1.0, 1.0);
+            let ly = (dy * 1.4 - 0.35).clamp(-1.0, 1.0);
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(cx + lx * rect.w * 0.55, cy + ly * rect.h * 0.55),
+                endPoint: point(cx - lx * rect.w * 0.55, cy - ly * rect.h * 0.55),
+            }
+        } else {
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(rect.x, rect.y),
+                endPoint: point(rect.right(), rect.bottom()),
+            }
+        };
+
+        // 1) 맑고 투명한 유리 본체(선택한 틴트 색상을 살리면서 가운데를 맑게 비워 블러·채도 배경을 투과).
+        let mix_rgb = |base: Color, target: Color, ratio: f32| Color {
+            r: base.r + (target.r - base.r) * ratio,
+            g: base.g + (target.g - base.g) * ratio,
+            b: base.b + (target.b - base.b) * ratio,
+            a: 1.0,
+        };
+        let top_tint = mix_rgb(fill, Color::WHITE, if light { 0.36 } else { 0.28 });
+        let mid_tint = Color { a: 1.0, ..fill };
+        let low_tint = mix_rgb(fill, Color::WHITE, if light { 0.24 } else { 0.18 });
+        let body_stops = [
+            (0.0, top_tint.alpha((a * 1.12).min(0.56))),
+            (0.28, mid_tint.alpha((a * 0.92).min(0.52))),
+            (0.70, mid_tint.alpha((a * 0.88).min(0.52))),
+            (1.0, low_tint.alpha((a * 1.06).min(0.54))),
+        ]
+        .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+
+        unsafe {
+            let b_col = self.target.CreateGradientStopCollection(&body_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let b_brush = self.target.CreateLinearGradientBrush(&v_axis, None, &b_col)?;
+            self.target.FillRoundedRectangle(&outer, &b_brush);
+
+            // 2) 곡면 렌즈 반사 광택(포인터가 있으면 커서를 따라 실시간으로 미끄러진다).
+            let (gx, gy, rx, ry, glow_peak) = if let Some((px, py)) = pointer {
+                (
+                    px,
+                    py,
+                    (rect.w * 0.36).clamp(72.0, 210.0),
+                    (rect.h * 0.56).clamp(32.0, 140.0),
+                    if light { 0.24 } else { 0.14 },
+                )
+            } else {
+                (
+                    rect.x + rect.w * 0.28,
+                    rect.y,
+                    (rect.w * 0.52).max(40.0),
+                    (rect.h * 0.56).clamp(22.0, 92.0),
+                    if light { 0.20 } else { 0.11 },
+                )
+            };
+            let glow_mid = mix_rgb(Color::hex(0xE4F2FF), fill, 0.22);
+            let glow_stops = [
+                (0.0, Color::WHITE.alpha(glow_peak * op)),
+                (0.45, glow_mid.alpha(glow_peak * 0.35 * op)),
+                (1.0, Color::TRANSPARENT),
+            ]
+            .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+            let glow_props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                center: point(gx, gy),
+                gradientOriginOffset: point(0.0, 0.0),
+                radiusX: rx,
+                radiusY: ry,
+            };
+            let g_col = self.target.CreateGradientStopCollection(&glow_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let g_brush = self.target.CreateRadialGradientBrush(&glow_props, None, &g_col)?;
+            self.target.FillRoundedRectangle(&outer, &g_brush);
+
+            // 3) 유리 벽 두께감(가장자리만 아주 옅게 투명한 빛이 감돌고 중심은 맑게 남는다).
+            let edge_tint = mix_rgb(Color::WHITE, fill, 0.22);
+            let compact = rect.h <= 56.0;
+            let bands: [(f32, f32, f32); 2] = if compact {
+                [(3.2, 3.6, 0.030), (1.7, 1.8, 0.050)]
+            } else {
+                [(4.8, 5.6, 0.025), (2.2, 2.4, 0.045)]
+            };
+            let edge_boost = if light { 1.15 } else { 0.85 };
+            for (inset, width, alpha) in bands {
+                if rect.w <= inset * 2.5 || rect.h <= inset * 2.5 {
+                    continue;
+                }
+                let r = (radius - inset).max(0.0);
+                let rr = D2D1_ROUNDED_RECT { rect: rect.inset(inset, inset).d2d(), radiusX: r, radiusY: r };
+                let s = [
+                    (0.0, edge_tint.alpha((alpha * edge_boost * op).min(0.18))),
+                    (0.48, edge_tint.alpha((alpha * 0.35 * edge_boost * op).min(0.10))),
+                    (1.0, edge_tint.alpha((alpha * 0.90 * edge_boost * op).min(0.16))),
+                ]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+                let col = self.target.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let br = self.target.CreateLinearGradientBrush(&d_axis, None, &col)?;
+                self.target.DrawRoundedRectangle(&rr, &br, width, None);
+            }
+
+            // 4) 아주 옅은 볼록 굴절 음영 띠(투명함을 해치지 않는 최소 입체감).
+            let groove_inset = 1.8;
+            if rect.w > 8.0 && rect.h > 8.0 {
+                let gr = (radius - groove_inset).max(0.0);
+                let groove = D2D1_ROUNDED_RECT {
+                    rect: rect.inset(groove_inset, groove_inset).d2d(),
+                    radiusX: gr,
+                    radiusY: gr,
+                };
+                let dark = if light { Color::hex(0x0B1933) } else { Color::hex(0x02060E) };
+                let g_alpha = if light { 0.07 } else { 0.14 };
+                let groove_stops = [
+                    (0.0, dark.alpha(g_alpha * 0.25 * op)),
+                    (0.32, dark.alpha(g_alpha * op)),
+                    (0.60, dark.alpha(g_alpha * 0.70 * op)),
+                    (1.0, dark.alpha(g_alpha * 0.20 * op)),
+                ]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+                let col = self.target.CreateGradientStopCollection(&groove_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let br = self.target.CreateLinearGradientBrush(&d_axis, None, &col)?;
+                self.target.DrawRoundedRectangle(&groove, &br, 1.1, None);
+            }
+
+            // 5) 은은한 프리즘 색수차 반사(좌상단 아쿠아 → 투명 → 우하단 펄).
+            let disp_inset = 1.1;
+            let disp_r = (radius - disp_inset).max(0.0);
+            let disp_rr = D2D1_ROUNDED_RECT {
+                rect: rect.inset(disp_inset, disp_inset).d2d(),
+                radiusX: disp_r,
+                radiusY: disp_r,
+            };
+            let disp_stops = [
+                (0.0, Color::hex(0x7EE6FF).alpha(if light { 0.14 } else { 0.12 } * op)),
+                (0.28, Color::TRANSPARENT),
+                (0.72, Color::TRANSPARENT),
+                (1.0, Color::hex(0xDECFFF).alpha(if light { 0.12 } else { 0.10 } * op)),
+            ]
+            .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+            let d_col = self.target.CreateGradientStopCollection(&disp_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let d_br = self.target.CreateLinearGradientBrush(&d_axis, None, &d_col)?;
+            self.target.DrawRoundedRectangle(&disp_rr, &d_br, 1.0, None);
+
+            // 6) 투명한 유리 테두리(두꺼운 흰 선 없이 곡면 모서리만 은은하게 빛나고 직선 구간은 거의 투명).
+            let spec_passes: [(f32, f32, f32, f32, f32); 2] = if light {
+                [
+                    (1.15, 2.0, 0.22, 0.02, 0.16),
+                    (0.55, 0.9, 0.50, 0.07, 0.36),
+                ]
+            } else {
+                [
+                    (1.15, 2.0, 0.16, 0.02, 0.12),
+                    (0.55, 0.9, 0.42, 0.05, 0.30),
+                ]
+            };
+            for (inset, width, tl, mid, br_a) in spec_passes {
+                let r = (radius - inset).max(0.0);
+                let rr = D2D1_ROUNDED_RECT { rect: rect.inset(inset, inset).d2d(), radiusX: r, radiusY: r };
+                let s = [
+                    (0.0, Color::WHITE.alpha(tl * op)),
+                    (0.18, Color::WHITE.alpha(tl * 0.40 * op)),
+                    (0.48, Color::WHITE.alpha(mid * op)),
+                    (0.82, Color::hex(0xE8F4FF).alpha(br_a * 0.38 * op)),
+                    (1.0, Color::WHITE.alpha(br_a * op)),
+                ]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+                let col = self.target.CreateGradientStopCollection(&s, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let br = self.target.CreateLinearGradientBrush(&d_axis, None, &col)?;
+                self.target.DrawRoundedRectangle(&rr, &br, width, None);
+            }
+
+            // 7) 포인터 근처 곡면 테두리가 실시간으로 반짝이는 동적 스페큘러 림.
+            if let Some((px, py)) = pointer {
+                let rad = (rect.w.min(rect.h) * 0.55).clamp(56.0, 125.0);
+                let glint_stops = [
+                    (0.0, Color::WHITE.alpha(if light { 0.62 } else { 0.52 } * op)),
+                    (0.45, Color::hex(0xDCEFFF).alpha(if light { 0.24 } else { 0.18 } * op)),
+                    (1.0, Color::TRANSPARENT),
+                ]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+                let glint_props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: point(px, py),
+                    gradientOriginOffset: point(0.0, 0.0),
+                    radiusX: rad,
+                    radiusY: rad,
+                };
+                let gr = (radius - 0.65).max(0.0);
+                let g_rr = D2D1_ROUNDED_RECT { rect: rect.inset(0.65, 0.65).d2d(), radiusX: gr, radiusY: gr };
+                let g_col = self.target.CreateGradientStopCollection(&glint_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let g_br = self.target.CreateRadialGradientBrush(&glint_props, None, &g_col)?;
+                self.target.DrawRoundedRectangle(&g_rr, &g_br, 1.35, None);
+            }
+
+            // 밝은 바탕에서만 윤곽이 녹아 없어지지 않게 아주 옅은 외곽 접촉선만 남긴다.
+            if light {
+                let cr = (radius - 0.35).max(0.0);
+                let contact_rr = D2D1_ROUNDED_RECT { rect: rect.inset(0.35, 0.35).d2d(), radiusX: cr, radiusY: cr };
+                self.target.DrawRoundedRectangle(&contact_rr, self.brush(Color::hex(0x0E1F3D).alpha(0.08 * op)), 0.65, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// Frosted Glass(클래식 반투명 아크릴 글래스모피즘) 표면.
+    pub fn frosted_glass_surface(&self, rect: Rect, radius: f32, fill: Color, light: bool) -> Result<()> {
         use windows::Win32::Graphics::Direct2D::{Common::D2D1_GRADIENT_STOP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES};
-        let stops = [(0.0, 0.68), (0.22, 0.24), (0.57, 0.10), (0.86, 0.23), (1.0, 0.48)]
-            .map(|(position, alpha)| D2D1_GRADIENT_STOP {
-                position, color: Color::WHITE.alpha(alpha * self.opacity()).d2d(),
-            });
+        let op = self.opacity();
+        let a = (fill.a * op).clamp(0.0, 1.0);
+        let lift = |t: f32| Color {
+            r: fill.r + (1.0 - fill.r) * t,
+            g: fill.g + (1.0 - fill.g) * t,
+            b: fill.b + (1.0 - fill.b) * t,
+            a,
+        };
+        let body_stops = [(0.0, lift(0.10)), (0.5, lift(0.03)), (1.0, Color { a, ..fill })]
+            .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
         let axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-            startPoint: point(rect.x, rect.y), endPoint: point(rect.right(), rect.bottom()),
+            startPoint: point(rect.x, rect.y),
+            endPoint: point(rect.x, rect.bottom()),
+        };
+        let rim_stops = if light {
+            [
+                (0.0, Color::WHITE.alpha(0.38 * op)),
+                (0.5, Color::WHITE.alpha(0.12 * op)),
+                (1.0, Color::hex(0x0E1F3D).alpha(0.07 * op)),
+            ]
+        } else {
+            [
+                (0.0, Color::WHITE.alpha(0.24 * op)),
+                (0.5, Color::WHITE.alpha(0.08 * op)),
+                (1.0, Color::WHITE.alpha(0.14 * op)),
+            ]
+        }
+        .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+        let outer = D2D1_ROUNDED_RECT { rect: rect.d2d(), radiusX: radius, radiusY: radius };
+        let r = (radius - 0.5).max(0.0);
+        let rim = D2D1_ROUNDED_RECT { rect: rect.inset(0.5, 0.5).d2d(), radiusX: r, radiusY: r };
+        unsafe {
+            let b_stops = self.target.CreateGradientStopCollection(&body_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let body_brush = self.target.CreateLinearGradientBrush(&axis, None, &b_stops)?;
+            self.target.FillRoundedRectangle(&outer, &body_brush);
+            let r_stops = self.target.CreateGradientStopCollection(&rim_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let rim_brush = self.target.CreateLinearGradientBrush(&axis, None, &r_stops)?;
+            self.target.DrawRoundedRectangle(&rim, &rim_brush, 0.85, None);
+        }
+        Ok(())
+    }
+
+    /// 유리 테마 안의 중첩 카드: 위쪽이 옅게 밝은 반투명 유리 면과 포인터 반응 대각선 반사 테두리.
+    pub fn glass_card(
+        &self,
+        rect: Rect,
+        radius: f32,
+        fill: Color,
+        rim_strength: f32,
+        light: bool,
+        pointer: Option<(f32, f32)>,
+    ) -> Result<()> {
+        use windows::Win32::Graphics::Direct2D::{
+            Common::D2D1_GRADIENT_STOP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+            D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
+        };
+        let op = self.opacity();
+        let top = Color { a: (fill.a * 1.22 * op).min(0.65), ..fill };
+        let bottom = Color { a: (fill.a * 0.74 * op).min(0.50), ..fill };
+        let fill_stops = [(0.0, top), (1.0, bottom)]
+            .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+        let v_axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: point(rect.x, rect.y),
+            endPoint: point(rect.x, rect.bottom()),
+        };
+        let rim_stops = if light {
+            [
+                (0.0, Color::WHITE.alpha(0.38 * rim_strength * op)),
+                (0.38, Color::WHITE.alpha(0.10 * rim_strength * op)),
+                (0.74, Color::hex(0x0E1F3D).alpha(0.04 * rim_strength * op)),
+                (1.0, Color::WHITE.alpha(0.24 * rim_strength * op)),
+            ]
+        } else {
+            [
+                (0.0, Color::WHITE.alpha(0.22 * rim_strength * op)),
+                (0.38, Color::WHITE.alpha(0.06 * rim_strength * op)),
+                (0.74, Color::WHITE.alpha(0.03 * rim_strength * op)),
+                (1.0, Color::WHITE.alpha(0.14 * rim_strength * op)),
+            ]
+        }
+        .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+        let d_axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: point(rect.x, rect.y),
+            endPoint: point(rect.right(), rect.bottom()),
+        };
+        let outer = D2D1_ROUNDED_RECT { rect: rect.d2d(), radiusX: radius, radiusY: radius };
+        let r = (radius - 0.5).max(0.0);
+        let rim = D2D1_ROUNDED_RECT { rect: rect.inset(0.5, 0.5).d2d(), radiusX: r, radiusY: r };
+        unsafe {
+            let f_stops = self.target.CreateGradientStopCollection(&fill_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let f_brush = self.target.CreateLinearGradientBrush(&v_axis, None, &f_stops)?;
+            self.target.FillRoundedRectangle(&outer, &f_brush);
+            let r_stops = self.target.CreateGradientStopCollection(&rim_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let r_brush = self.target.CreateLinearGradientBrush(&d_axis, None, &r_stops)?;
+            self.target.DrawRoundedRectangle(&rim, &r_brush, 0.85, None);
+
+            // 포인터가 카드 위나 근처를 지날 때 카드 테두리가 은은하게 빛을 받는다.
+            if let Some((px, py)) = pointer
+                && px >= rect.x - 90.0
+                && px <= rect.right() + 90.0
+                && py >= rect.y - 90.0
+                && py <= rect.bottom() + 90.0
+            {
+                let h_stops = [
+                    (0.0, Color::WHITE.alpha(if light { 0.42 } else { 0.30 } * rim_strength * op)),
+                    (1.0, Color::TRANSPARENT),
+                ]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+                let h_props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: point(px, py),
+                    gradientOriginOffset: point(0.0, 0.0),
+                    radiusX: 95.0,
+                    radiusY: 95.0,
+                };
+                let h_col = self.target.CreateGradientStopCollection(&h_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let h_br = self.target.CreateRadialGradientBrush(&h_props, None, &h_col)?;
+                self.target.DrawRoundedRectangle(&rim, &h_br, 1.05, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// 유리 테두리가 필요한 버튼·선택 캡슐의 투명한 방향성 반사선.
+    pub fn glass_edge(&self, rect: Rect, radius: f32, strength: f32, light: bool) -> Result<()> {
+        use windows::Win32::Graphics::Direct2D::{Common::D2D1_GRADIENT_STOP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES};
+        let op = self.opacity();
+        let stops = if light {
+            [
+                (0.0, Color::WHITE.alpha(0.42 * strength * op)),
+                (0.45, Color::hex(0x0E1F3D).alpha(0.05 * strength * op)),
+                (1.0, Color::WHITE.alpha(0.26 * strength * op)),
+            ]
+        } else {
+            [
+                (0.0, Color::WHITE.alpha(0.28 * strength * op)),
+                (0.45, Color::WHITE.alpha(0.06 * strength * op)),
+                (1.0, Color::WHITE.alpha(0.18 * strength * op)),
+            ]
+        }
+        .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+        let axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: point(rect.x, rect.y),
+            endPoint: point(rect.right(), rect.bottom()),
         };
         let r = (radius - 0.5).max(0.0);
         let rim = D2D1_ROUNDED_RECT { rect: rect.inset(0.5, 0.5).d2d(), radiusX: r, radiusY: r };
         unsafe {
             let stops = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
             let brush = self.target.CreateLinearGradientBrush(&axis, None, &stops)?;
-            self.target.DrawRoundedRectangle(&rim, &brush, 1.0, None);
+            self.target.DrawRoundedRectangle(&rim, &brush, 0.85, None);
         }
         Ok(())
+    }
+
+    /// 설정 창 미리보기에서 유리 알약이 떠 보이도록 그리는 부드러운 그림자.
+    pub fn soft_pill_shadow(&self, rect: Rect, radius: f32, light: bool) {
+        let base = if light { Color::hex(0x0A1A36) } else { Color::BLACK };
+        let alpha = if light { 0.055 } else { 0.11 };
+        for (expand, dy, mul) in [(8.0_f32, 6.0_f32, 0.45_f32), (5.0, 4.0, 0.70), (2.5, 2.0, 1.0)] {
+            let r = Rect::new(rect.x - expand, rect.y - expand * 0.5 + dy, rect.w + expand * 2.0, rect.h + expand * 1.5);
+            self.fill_rounded(r, radius + expand, base.alpha(alpha * mul));
+        }
+    }
+
+    /// 설정 창 미리보기에서 Liquid Glass의 투명도·채도·입체 반사광이 생생하게 드러나도록 그리는 배경.
+    pub fn glass_preview_backdrop(&self, rect: Rect, radius: f32, accent: Color, dark: bool) {
+        use windows::Win32::Graphics::Direct2D::{
+            Common::D2D1_GRADIENT_STOP, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
+            D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
+        };
+        let (base_a, base_b, wave_a, wave_b, wave_c) = if dark {
+            (
+                Color::hex(0x0B1528),
+                Color::hex(0x162A4C),
+                Color::hex(0x1B6BFF),
+                Color::hex(0x38D4FF),
+                Color::hex(0x7B5CFF),
+            )
+        } else {
+            (
+                Color::hex(0xC6DCFF),
+                Color::hex(0xE2EEFF),
+                Color::hex(0x1E6BFF),
+                Color::hex(0x45D0FF),
+                Color::hex(0x90B8FF),
+            )
+        };
+        let outer = D2D1_ROUNDED_RECT { rect: rect.d2d(), radiusX: radius, radiusY: radius };
+        let result: Result<()> = (|| unsafe {
+            let bg_stops = [(0.0, base_a), (1.0, base_b)]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+            let bg_axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: point(rect.x, rect.y),
+                endPoint: point(rect.right(), rect.bottom()),
+            };
+            let bg_col = self.target.CreateGradientStopCollection(&bg_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            let bg_brush = self.target.CreateLinearGradientBrush(&bg_axis, None, &bg_col)?;
+            self.target.FillRoundedRectangle(&outer, &bg_brush);
+
+            let orbs = [
+                (0.24, 0.62, 0.36, 0.95, wave_a, if dark { 0.80 } else { 0.68 }),
+                (0.56, 0.38, 0.30, 0.85, wave_b, if dark { 0.62 } else { 0.58 }),
+                (0.80, 0.64, 0.32, 0.95, wave_c, if dark { 0.66 } else { 0.52 }),
+                (0.42, 0.52, 0.22, 0.72, accent, if dark { 0.28 } else { 0.22 }),
+            ];
+            for (cx, cy, rx, ry, color, alpha) in orbs {
+                let stops = [
+                    (0.0, color.alpha(alpha)),
+                    (0.55, color.alpha(alpha * 0.35)),
+                    (1.0, Color::TRANSPARENT),
+                ]
+                .map(|(position, color)| D2D1_GRADIENT_STOP { position, color: color.d2d() });
+                let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    center: point(rect.x + rect.w * cx, rect.y + rect.h * cy),
+                    gradientOriginOffset: point(0.0, 0.0),
+                    radiusX: rect.w * rx,
+                    radiusY: rect.h * ry,
+                };
+                let col = self.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let brush = self.target.CreateRadialGradientBrush(&props, None, &col)?;
+                self.target.FillRoundedRectangle(&outer, &brush);
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            self.fill_rounded(rect, radius, base_a);
+        }
     }
 
     pub fn stroke_rounded(&self, rect: Rect, radius: f32, color: Color, width: f32) {

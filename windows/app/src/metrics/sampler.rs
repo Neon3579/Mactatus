@@ -169,14 +169,13 @@ impl Sampler {
         // 카운터를 못 읽는 PC에서 바로 바꿔 쓸 수 있게 누적 시간은 늘 받아 둔다(호출 한 번이라 가볍다)
         let previous = self.last_times;
         self.last_times = system_times();
-        if let Some(query) = self.cpu.as_mut() {
-            if query.collect() {
-                if let Some(utility) = query.read(CPU_UTILITY) {
-                    let privileged = query.read_single(CPU_PRIVILEGED);
-                    if let Some(reading) = cpu::reading_with_kernel_total(&utility, privileged, &self.topology) {
-                        return Some(reading);
-                    }
-                }
+        if let Some(query) = self.cpu.as_mut()
+            && query.collect()
+            && let Some(utility) = query.read(CPU_UTILITY)
+        {
+            let privileged = query.read_single(CPU_PRIVILEGED);
+            if let Some(reading) = cpu::reading_with_kernel_total(&utility, privileged, &self.topology) {
+                return Some(reading);
             }
         }
         cpu::reading_from_times(previous?, self.last_times?)
@@ -334,10 +333,10 @@ struct ProcessNames {
 
 impl ProcessNames {
     fn path_for(&mut self, pid: u32, image_name: &str) -> Option<String> {
-        if let Some((name, path)) = self.paths.get(&pid) {
-            if name == image_name {
-                return path.clone();
-            }
+        if let Some((name, path)) = self.paths.get(&pid)
+            && name == image_name
+        {
+            return path.clone();
         }
         let path = process_path(pid);
         self.paths.insert(pid, (image_name.to_owned(), path.clone()));

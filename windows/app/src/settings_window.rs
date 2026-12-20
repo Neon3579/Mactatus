@@ -1006,8 +1006,15 @@ impl SettingsWindow {
             }
             match item {
                 Item::IslandPreview(settings) => {
-                    canvas.fill_rounded(rect, 8.0, palette.card);
-                    crate::island::IslandView::preview(canvas, settings, rect);
+                    if !palette.high_contrast
+                        && (matches!(settings.island_theme, 1 | 2)
+                            || (settings.island_theme == 5 && settings.island_opacity < 100))
+                    {
+                        canvas.glass_preview_backdrop(rect, 8.0, palette.accent, palette.dark);
+                    } else {
+                        canvas.fill_rounded(rect, 8.0, palette.card);
+                    }
+                    crate::island::IslandView::preview(canvas, settings, rect, !palette.dark);
                     canvas.stroke_rounded(rect, 8.0, palette.card_stroke, 1.0);
                 }
                 Item::Section(title) => {

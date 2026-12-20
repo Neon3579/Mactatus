@@ -13,7 +13,7 @@ use crate::gfx::{Align, Color, Font, Rect, Weight};
 use crate::image::Image;
 use crate::modules::Modules;
 
-use super::ui::{Hit, Interaction, Palette, Target, Ui};
+use super::ui::{GlassStyle, Hit, Interaction, Palette, Target, Ui};
 use super::{bluetooth_tab, clipboard_tab, files_tab, media_tab, notifications_tab, system_tab, usage_tab};
 
 /// 펼친 화면의 탭.
@@ -110,7 +110,7 @@ pub enum FlashIcon {
     Text(String, Tint),
     /// 앱 로고·미리보기
     Image(Image),
-    Notice { logo: Option<Image>, body: String, time: i64, count: usize },
+    Notice { id: u32, app_id: String, logo: Option<Image>, body: String, time: i64, count: usize },
 }
 
 /// 미니에 잠깐 보여주는 알림(한도 알림·Windows 알림·상태 알림 등).
@@ -183,6 +183,7 @@ const FLASH_DETAIL_MAX: f32 = 140.0;
 const LEVEL_WIDTH: f32 = 72.0;
 const COMPACT_NAME_MAX: f32 = 200.0;
 const ART_SIZE: f32 = 22.0;
+const WAVEFORM_WIDTH: f32 = 16.0;
 const TAB_WIDTH: f32 = 40.0;
 const TAB_HEIGHT: f32 = 32.0;
 /// 탭 줄(위 8 + 탭 32 + 아래 4)
@@ -254,7 +255,7 @@ impl<'a> Compact<'a> {
             Compact::Download { name, rate } => {
                 16.0 + 8.0 + ui.text_width(name, value_font()).min(COMPACT_NAME_MAX) + 10.0 + ui.text_width(rate, detail_font())
             }
-            Compact::Media { title, .. } => ART_SIZE + 8.0 + ui.text_width(title, value_font()).min(COMPACT_NAME_MAX) + 10.0 + 14.0,
+            Compact::Media { title, .. } => ART_SIZE + 8.0 + ui.text_width(title, value_font()).min(COMPACT_NAME_MAX) + 10.0 + WAVEFORM_WIDTH,
             Compact::Overview(overview) => overview.width(ui),
         }
     }
@@ -437,18 +438,24 @@ impl IslandView {
 
     fn paint_surface(ui: &Ui, settings: &Settings, shape: Rect) {
         let palette = *ui.palette;
-        let radius = (shape.h / 2.0).min(RADIUS_EXPANDED).max(0.0);
-        ui.fill_rounded(shape, radius, palette.fill);
-        if settings.island_theme == 1 && !palette.high_contrast {
-            ui.glass_rim(shape, radius);
-        } else {
-            ui.stroke_rounded(shape, radius, palette.stroke, 1.0);
+        let radius = layout::radius(f64::from(shape.h)) as f32;
+        match palette.glass {
+            GlassStyle::Liquid => {
+                ui.liquid_glass_surface(shape, radius, palette.fill, Color::hex(settings.island_accent as u32));
+            }
+            GlassStyle::Frosted => {
+                ui.frosted_glass_surface(shape, radius, palette.fill);
+            }
+            GlassStyle::None => {
+                ui.fill_rounded(shape, radius, palette.fill);
+                ui.stroke_rounded(shape, radius, palette.stroke, 1.0);
+            }
         }
     }
 
     /// 설정 창에서 실제 요약과 같은 측정·그리기 경로로 예시 값을 표시한다.
-    pub fn preview(canvas: &crate::gfx::Canvas, settings: &Settings, bounds: Rect) {
-        let palette = Palette::current().styled(settings);
+    pub fn preview(canvas: &crate::gfx::Canvas, settings: &Settings, bounds: Rect, backdrop_light: bool) {
+        let palette = Palette::current().styled_for(settings, backdrop_light);
         let interaction = Interaction::default();
         let mut ui = Ui::drawing(canvas, &palette, &interaction);
         let values = [0.28, 0.74, 0.39, 0.91];
@@ -471,6 +478,9 @@ impl IslandView {
         let height = COMPACT_HEIGHT as f32;
         let rect = Rect::new(bounds.center_x() - width / 2.0, bounds.center_y() - height / 2.0, width, height);
         ui.push_clip(bounds);
+        if palette.glass != GlassStyle::None {
+            canvas.soft_pill_shadow(rect, (height / 2.0).min(RADIUS_EXPANDED), backdrop_light);
+        }
         Self::paint_surface(&ui, settings, rect);
         Self::paint_compact(&mut ui, compact, 0, rect, false);
         ui.pop_clip();
@@ -521,7 +531,7 @@ impl IslandView {
                         FlashIcon::Glyph(glyph, tint) => ui.glyph(*glyph, icon, 23.0, tint.color(&palette)),
                         FlashIcon::Text(text, tint) => ui.text(text, icon, Font::semibold(16.0), tint.color(&palette), Align::Center),
                         FlashIcon::Image(image) => ui.image(image, icon, 7.0),
-                        FlashIcon::Notice { logo, body: text, time, count } => {
+                        FlashIcon::Notice { logo, body: text, time, count, .. } => {
                             when = if *count > 1 { format!("{count}개") } else { ago(*time, now) };
                             body = text.as_str();
                             if let Some(image) = logo {
@@ -543,7 +553,7 @@ impl IslandView {
                         let h = (ui.line_height(font) * 3.0 + 1.0).min(rect.h - 69.0);
                         ui.limited_text(body, Rect::new(left, rect.y + 60.0, width, h), font, palette.secondary);
                     }
-                    if interactive { ui.hit(rect, Target::Compact(tab), "알림 닫기", false); }
+                    if interactive { ui.hit(rect, Target::Compact(tab), "알림 열기", false); }
                     return;
                 }
                 let icon_width = flash.icon_width();
@@ -603,7 +613,8 @@ impl IslandView {
                 let width = ui.text_width(title, value_font()).min(COMPACT_NAME_MAX);
                 ui.text(title, Rect { x, w: width + 1.0, ..line }, value_font(), palette.text, Align::Start);
                 x += width + 10.0;
-                equalizer(ui, x, center_y, palette.success);
+                let wave_color = if palette.high_contrast { palette.text } else { palette.text.alpha(0.88) };
+                audio_waveform(ui, x, center_y, wave_color);
                 if interactive {
                     ui.hit(rect, Target::Compact(Tab::Media), &format!("재생 중: {title}"), false);
                 }
@@ -654,10 +665,22 @@ impl IslandView {
             if interactive {
                 ui.subtle_button(rect, Target::Tab(each), each.title(), each == tab);
             } else if each == tab {
-                ui.fill_rounded(rect, 6.0, palette.hover);
+                let r = match palette.glass {
+                    GlassStyle::Liquid => 10.0,
+                    GlassStyle::Frosted => 8.0,
+                    GlassStyle::None => 6.0,
+                };
+                ui.fill_rounded(rect, r, palette.hover);
+                if palette.glass == GlassStyle::Liquid {
+                    ui.glass_edge(rect, r, 0.85);
+                }
             }
             if each == tab {
-                ui.fill_rounded(Rect::new(rect.x + 12.0, rect.bottom() - 2.0, 16.0, 2.0), 1.0, palette.focus);
+                if palette.glass == GlassStyle::Liquid {
+                    ui.fill_rounded(Rect::new(rect.x + 16.0, rect.bottom() - 5.0, 8.0, 2.0), 1.0, palette.focus);
+                } else {
+                    ui.fill_rounded(Rect::new(rect.x + 12.0, rect.bottom() - 2.0, 16.0, 2.0), 1.0, palette.focus);
+                }
             }
             let color = if each == tab { palette.text } else { palette.secondary };
             ui.glyph(each.glyph(), rect, 16.0, color);
@@ -693,10 +716,14 @@ impl IslandView {
     }
 }
 
-/// 재생 중 표시(막대 세 개, 움직이지 않는다: 대기 중 CPU를 쓰지 않게).
-fn equalizer(ui: &Ui, x: f32, center_y: f32, color: Color) {
-    for (index, height) in [8.0_f32, 12.0, 6.0].into_iter().enumerate() {
-        ui.fill_rounded(Rect::new(x + index as f32 * 5.0, center_y + 6.0 - height, 3.0, height), 1.5, color);
+/// 오디오 파형(lllll) 표시(가운데 정렬된 막대 5개, 대기 중 CPU를 쓰지 않게 정적으로 그린다).
+fn audio_waveform(ui: &Ui, x: f32, center_y: f32, color: Color) {
+    for (index, height) in [5.5_f32, 12.0, 8.0, 14.0, 5.5].into_iter().enumerate() {
+        ui.fill_rounded(
+            Rect::new(x + index as f32 * 3.5, center_y - height / 2.0, 2.0, height),
+            1.0,
+            color,
+        );
     }
 }
 
@@ -772,7 +799,7 @@ fn expansion_follows_the_current_preview() {
 #[test]
 fn notification_preview_can_be_redacted() {
     let mut flash = Flash {
-        icon: FlashIcon::Notice { logo: None, body: "본문".into(), time: 0, count: 1 },
+        icon: FlashIcon::Notice { id: 1, app_id: "Example.App".into(), logo: None, body: "본문".into(), time: 0, count: 1 },
         title: "제목".into(), detail: Some("보낸 앱".into()), tab: Some(Tab::Notifications),
         level: None, duration_ms: 5000,
     };

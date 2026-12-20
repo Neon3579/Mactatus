@@ -130,11 +130,11 @@ fn match_cli_limit(text: &str) -> Option<CliLimit<'_>> {
     let kind = ["session", "week"].into_iter().find(|kind| rest.starts_with(kind))?;
     let mut rest = &rest[kind.len()..];
     let mut scope = None;
-    if let Some(inner) = rest.strip_prefix(" (") {
-        if let Some(close) = inner.find(')') {
-            scope = Some(&inner[..close]);
-            rest = &inner[close + 1..];
-        }
+    if let Some(inner) = rest.strip_prefix(" (")
+        && let Some(close) = inner.find(')')
+    {
+        scope = Some(&inner[..close]);
+        rest = &inner[close + 1..];
     }
     let rest = rest.strip_prefix(':')?.trim_start();
     let digits = rest.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(rest.len());
@@ -144,13 +144,13 @@ fn match_cli_limit(text: &str) -> Option<CliLimit<'_>> {
     let percent = &rest[..digits];
     let mut rest = rest[digits..].strip_prefix("% used")?;
     let mut reset = None;
-    if let Some(after_dot) = rest.trim_start().strip_prefix('·') {
-        if let Some(value) = after_dot.trim_start().strip_prefix("resets ") {
-            let end = value.find(['\r', '\n']).unwrap_or(value.len());
-            if end > 0 {
-                reset = Some(&value[..end]);
-                rest = &value[end..];
-            }
+    if let Some(after_dot) = rest.trim_start().strip_prefix('·')
+        && let Some(value) = after_dot.trim_start().strip_prefix("resets ")
+    {
+        let end = value.find(['\r', '\n']).unwrap_or(value.len());
+        if end > 0 {
+            reset = Some(&value[..end]);
+            rest = &value[end..];
         }
     }
     Some(CliLimit { kind, scope, percent, reset, length: text.len() - rest.len() })
@@ -160,11 +160,11 @@ fn match_cli_limit(text: &str) -> Option<CliLimit<'_>> {
 pub fn parse_cli_reset(raw: &str, now: i64, zones: &dyn ZoneLookup) -> Option<i64> {
     let mut text = raw.trim();
     let mut found = None;
-    if let (Some(open), Some(close)) = (text.rfind('('), text.rfind(')')) {
-        if close > open {
-            found = zones.find(&text[open + 1..close]);
-            text = text[..open].trim();
-        }
+    if let (Some(open), Some(close)) = (text.rfind('('), text.rfind(')'))
+        && close > open
+    {
+        found = zones.find(&text[open + 1..close]);
+        text = text[..open].trim();
     }
     let zone: &dyn Zone = found.as_deref().unwrap_or(zones.local());
     let local_now = Civil::from_ms(to_local(zone, now));
@@ -189,8 +189,10 @@ fn wall_time(year: i64, month: u32, day: u32, hour: u32, minute: u32, zone: &dyn
     Some(from_local(zone, civil.to_ms()?))
 }
 
+type MonthDayTime = (u32, u32, Option<(u32, u32)>);
+
 /// `^[A-Za-z]{3,}\.?\s+\d{1,2}(?:,?\s+(?:at\s+)?<clock>)?$` → (월, 일, 시각)
-fn match_date_and_time(text: &str) -> Option<(u32, u32, Option<(u32, u32)>)> {
+fn match_date_and_time(text: &str) -> Option<MonthDayTime> {
     let letters = text.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(text.len());
     if letters < 3 {
         return None;

@@ -3,6 +3,12 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="Mactatus.app" />
 
+  <!-- Sparse Package(외부 위치 패키지) 신원 연결: 등록되어 있으면 실시간 알림 이벤트(NotificationChanged)를 공식 수신하고, 미등록 시 일반 Win32 앱으로 동작한다 -->
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="CN=Mactatus"
+        packageName="Mactatus.Windows"
+        applicationId="Mactatus" />
+
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">

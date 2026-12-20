@@ -70,7 +70,8 @@ pub fn window_bounds(monitor: PixelRect, work: PixelRect, scale: f64) -> PixelRe
 
 /// 모양 높이에 맞는 모서리 반지름: 낮으면 알약, 높으면 둥근 사각형.
 pub fn radius(height: f64) -> f64 {
-    (height / 2.0).min(EXPANDED_RADIUS).max(0.0)
+    if height.is_nan() { return EXPANDED_RADIUS; }
+    (height / 2.0).clamp(0.0, EXPANDED_RADIUS)
 }
 
 pub fn compact_width(requested: f64) -> f64 {

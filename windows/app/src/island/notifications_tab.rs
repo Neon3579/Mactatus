@@ -21,7 +21,14 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
         right = ui.text_button(right, y, Target::Action(Tab::Notifications, 0), GLYPH_CLEAR, "모두 지우기") - 4.0;
     }
     right = ui.text_button(right, y, Target::Action(Tab::Notifications, 1), GLYPH_SETTINGS, "알림 설정");
-    let count = (!module.notices.is_empty()).then(|| format!("{}개", module.notices.len()));
+    let count = match (module.notices.is_empty(), module.realtime, module.quiet_mode) {
+        (true, true, _) => Some("실시간 · 배너 숨김 지원".to_owned()),
+        (false, true, _) => Some(format!("{}개 · 실시간", module.notices.len())),
+        (true, false, true) => Some("배너 숨김 모드".to_owned()),
+        (false, false, true) => Some(format!("{}개 · 배너 숨김", module.notices.len())),
+        (true, false, false) => None,
+        (false, false, false) => Some(format!("{}개", module.notices.len())),
+    };
     heading(ui, "알림", count.as_deref(), x, y, right - x - 8.0, HEADER_HEIGHT);
     let mut cy = y + HEADER_HEIGHT + 8.0;
 
@@ -31,7 +38,12 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
         return cy + 24.0 - y;
     }
     if module.notices.is_empty() {
-        cy += ui.empty_state(GLYPH, "알림이 없어요", "다른 앱의 Windows 알림이 오면 여기에도 보여요.", x, cy, width);
+        let hint = if module.realtime || module.quiet_mode {
+            "Windows 방해 금지나 앱별 배너를 꺼도 알림이 오면 아일랜드에 보여요."
+        } else {
+            "다른 앱의 Windows 알림이 오면 여기에도 보여요."
+        };
+        cy += ui.empty_state(GLYPH, "알림이 없어요", hint, x, cy, width);
         return cy - y;
     }
 

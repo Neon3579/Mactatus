@@ -118,7 +118,7 @@ pub(super) fn glass_composition() {
         canvas.fill_rounded(
             Rect::new(0.0, 0.0, w as f32, h as f32),
             28.0,
-            Color::hex(0x192436).alpha(0.7),
+            Color::hex(0xF6FAFF).alpha(0.24),
         );
     })
     .unwrap();
@@ -126,7 +126,8 @@ pub(super) fn glass_composition() {
     present(front.0, &tint, p);
     let mut blur = blur::Blur::default();
     let before = sample(&gfx, p, w, h);
-    blur.apply(front.0, 56);
+    // 그림자 없이 순수 블러·채도 효과와 모서리 바깥 픽셀 무결성을 검증한다.
+    blur.apply(front.0, 56, blur::GlassMode::Liquid, true, 1.0, false, false, None);
     assert!(blur.visible());
     let after = sample(&gfx, p, w, h);
     // 큰 면의 색은 바뀌고 가는 줄무늬만 사라져야 한다.
@@ -139,7 +140,6 @@ pub(super) fn glass_composition() {
             canvas.fill_rect(Rect::new(320.0, 0.0, 320.0, 320.0), Color::WHITE);
         })
         .unwrap();
-    // 배경의 z 순서는 유지한 채 내용만 갱신한다.
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
@@ -176,9 +176,9 @@ pub(super) fn glass_composition() {
         );
     }
     println!("changed left={} right={}", px(&changed, 100, 80), px(&changed, 380, 80));
-    assert!(contrast(&before) > 45);
-    assert!(contrast(&after) < contrast(&before) / 3);
-    assert!(px(&changed, 380, 80) - px(&changed, 100, 80) > 35);
+    assert!(contrast(&before) > 100);
+    assert!(contrast(&after) < contrast(&before) / 5);
+    assert!(px(&changed, 380, 80) - px(&changed, 100, 80) > 120);
     for x in 0..28 {
         for y in 0..28 {
             if (28 - x) * (28 - x) + (28 - y) * (28 - y) <= 30 * 30 {
@@ -190,6 +190,89 @@ pub(super) fn glass_composition() {
             }
         }
     }
+
+    // 실제 파란 웨이브 배경 위에 Liquid Glass(블러+채도+둥근 그림자+입체 스페큘러)를 합성해 시각 확인한다.
+    if let Some(shot_dir) = std::env::var_os("MACTATUS_REAL_GLASS_SHOT") {
+        let dir = std::path::PathBuf::from(shot_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        for (name, light_bg) in [("light-wave", true), ("dark-wave", false)] {
+            let (bw, bh) = (760, 440);
+            let wave_surf = Surface::new(&gfx, bw, bh).unwrap();
+            wave_surf
+                .draw(&gfx, 1.0, |canvas| {
+                    canvas.glass_preview_backdrop(
+                        Rect::new(0.0, 0.0, bw as f32, bh as f32),
+                        0.0,
+                        Color::hex(0x00A8FF),
+                        !light_bg,
+                    );
+                    // 날카로운 대각선 리본을 그려 블러·투명도가 한눈에 보이게 한다.
+                    let ribbon = if light_bg { Color::hex(0x0B5BFF) } else { Color::hex(0x22B8FF) };
+                    for i in 0..7 {
+                        let y0 = 90.0 + i as f32 * 44.0;
+                        canvas.line(0.0, y0 + 80.0, bw as f32, y0 - 70.0, ribbon.alpha(0.85), 14.0);
+                    }
+                    let accent_line = if light_bg { Color::hex(0xFF5CA8) } else { Color::hex(0xA855F7) };
+                    canvas.line(0.0, 320.0, bw as f32, 110.0, accent_line.alpha(0.75), 18.0);
+                })
+                .unwrap();
+            let wave_win = popup();
+            let wave_at = POINT { x: 160, y: 120 };
+            present(wave_win.0, &wave_surf, wave_at);
+
+            let settings = mactatus_core::settings::Settings {
+                island_theme: 1,
+                island_opacity: 70,
+                island_rings: true,
+                island_colors: true,
+                ..Default::default()
+            };
+            let modules = crate::modules::Modules::new(HWND::default(), std::sync::Arc::new(|_| {}));
+            let (snap, hist) = crate::metrics::sample_rounds(5, 2);
+            let data = IslandData {
+                settings: &settings,
+                usage: &Default::default(),
+                snapshot: snap.as_ref(),
+                history: &hist,
+                modules: &modules,
+                now: mactatus_core::time::now_ms(),
+            };
+            for (kind, still) in [("pill", Still::Compact), ("system", Still::Expanded(Tab::System))] {
+                let (iw, ih, px_buf) = render_still_for(&gfx, &data, still, 1.0, light_bg).unwrap();
+                let card_surf = Surface::new(&gfx, iw, ih).unwrap();
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        px_buf.as_ptr(),
+                        card_surf.pixels().as_ptr().cast_mut(),
+                        px_buf.len(),
+                    );
+                }
+                let card_win = popup();
+                let at = POINT {
+                    x: wave_at.x + (bw - iw) / 2,
+                    y: wave_at.y + (bh - ih) / 2,
+                };
+                present(card_win.0, &card_surf, at);
+                let mut gblur = blur::Blur::default();
+                let d = ih.min(56);
+                gblur.apply(card_win.0, d, blur::GlassMode::Liquid, light_bg, 1.0, true, false, None);
+                let captured = sample(&gfx, wave_at, bw, bh);
+                // BitBlt 결과의 알파를 불투명(255)으로 맞춰 PNG로 저장한다.
+                let mut out = captured.pixels().to_vec();
+                for chunk in out.as_chunks_mut::<4>().0 {
+                    chunk[3] = 255;
+                }
+                let _ = crate::image::save_png(
+                    &dir.join(format!("real-{name}-{kind}.png")),
+                    bw as u32,
+                    bh as u32,
+                    &out,
+                );
+                gblur.clear();
+            }
+        }
+    }
+
     blur.clear();
     assert!(!blur.visible());
     let plain = sample(&gfx, p, w, h);

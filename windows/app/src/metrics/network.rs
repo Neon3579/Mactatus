@@ -73,7 +73,7 @@ impl NetworkMeter {
             up = sent.saturating_sub(self.last_sent) as f64 / seconds;
         }
         (self.last_luid, self.last_received, self.last_sent, self.last_at) = (Some(chosen.luid), received, sent, now);
-        (!discard).then(|| NetworkReading { down_rate: down, up_rate: up, interface_name: Some(chosen.name), address: chosen.address })
+        (!discard).then_some(NetworkReading { down_rate: down, up_rate: up, interface_name: Some(chosen.name), address: chosen.address })
     }
 }
 
@@ -148,10 +148,10 @@ fn choose() -> Option<Interface> {
         return None;
     }
     let mut best = 0u32;
-    if unsafe { GetBestInterface(PROBE_ADDRESS, &mut best) } == 0 {
-        if let Some(found) = candidates.iter().position(|candidate| candidate.ipv4_index == Some(best)) {
-            return Some(candidates.swap_remove(found).interface);
-        }
+    if unsafe { GetBestInterface(PROBE_ADDRESS, &mut best) } == 0
+        && let Some(found) = candidates.iter().position(|candidate| candidate.ipv4_index == Some(best))
+    {
+        return Some(candidates.swap_remove(found).interface);
     }
     let index = candidates.iter().position(|candidate| candidate.has_gateway).unwrap_or(0);
     Some(candidates.swap_remove(index).interface)

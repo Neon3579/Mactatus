@@ -80,6 +80,8 @@ pub enum RowId {
     Hotkey,
     RaiseSeconds,
     Notifications,
+    NotificationsQuietMode,
+    OpenNotificationSettings,
     Media,
     Downloads,
     FileTray,
@@ -309,6 +311,7 @@ fn toggle_slot(id: RowId, settings: &mut Settings) -> Option<&mut bool> {
         RowId::HideInFullScreen => &mut settings.island_hide_in_full_screen,
         RowId::OnDesktop => &mut settings.island_on_desktop,
         RowId::Notifications => &mut settings.notifications_enabled,
+        RowId::NotificationsQuietMode => &mut settings.notifications_quiet_mode,
         RowId::Media => &mut settings.media_enabled,
         RowId::Downloads => &mut settings.downloads_enabled,
         RowId::FileTray => &mut settings.file_tray_enabled,
@@ -357,6 +360,7 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         | RowId::Status
         | RowId::Hotkey => island,
         RowId::RaiseSeconds => island && settings.island_on_desktop,
+        RowId::NotificationsQuietMode | RowId::OpenNotificationSettings => island && settings.notifications_enabled,
         RowId::TrayKeepsCopies | RowId::TrayClearHours => island && settings.file_tray_enabled,
         RowId::ClipboardLimit => island && settings.clipboard_enabled,
         RowId::StatusVolume => island && settings.status_enabled,
@@ -540,6 +544,18 @@ fn island(page: &mut Builder, environment: &Environment) {
         "Windows 알림",
         Some("다른 앱의 알림을 아일랜드에 잠깐 보여주고 알림 탭에 모아요. 알림 내용은 메모리에만 두고 저장하지 않아요."),
     );
+    page.nested_toggle(
+        RowId::NotificationsQuietMode,
+        "Windows 배너 없이 아일랜드에만 받기",
+        Some("Windows 방해 금지나 앱별 배너를 꺼 두어도 알림을 아일랜드에 띄워요. 패키지 신원이 없으면 2초마다 확인해요."),
+    );
+    page.row(
+        RowId::OpenNotificationSettings,
+        "Windows 알림 설정",
+        Some("전체 알림은 켜 두고 방해 금지나 앱별 '알림 배너 표시'를 꺼서 우측 하단 배너를 숨겨요."),
+        Control::Button("설정 열기"),
+        true,
+    );
     page.toggle(RowId::Media, "음악", Some("재생 중인 곡과 재생 단추(Windows 미디어 컨트롤이 나오는 앱)."));
     page.toggle(RowId::Downloads, "다운로드", Some("다운로드 폴더에서 받는 중인 파일과 완료 알림, 최근 받은 파일."));
     page.toggle(RowId::FileTray, "파일 트레이", Some("아일랜드로 파일을 끌어다 잠시 담아 두고, 필요할 때 다른 곳으로 끌어 놓아요."));
@@ -588,7 +604,7 @@ mod tests {
             }
         }
         // 시작 프로그램 열기는 꺼져 있을 때만 보인다
-        assert_eq!(seen.len(), 52);
+        assert_eq!(seen.len(), 54);
     }
 
     #[test]

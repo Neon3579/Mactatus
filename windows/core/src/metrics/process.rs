@@ -46,12 +46,12 @@ pub fn parse_processes(buffer: &[u8], base_address: u64) -> Vec<ProcessEntry> {
         let name_pointer = read_u64(buffer, offset + IMAGE_NAME_OFFSET + 8);
         let mut name = String::new();
         if name_length > 0
-            && name_length % 2 == 0
+            && name_length.is_multiple_of(2)
             && name_pointer >= base_address
             && buffer.len().checked_sub(name_length).is_some_and(|last| name_pointer - base_address <= last as u64)
         {
             let start = (name_pointer - base_address) as usize;
-            let units: Vec<u16> = buffer[start..start + name_length].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+            let units: Vec<u16> = buffer[start..start + name_length].as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
             name = String::from_utf16_lossy(&units);
         }
         if pid > 0 && pid <= u64::from(u32::MAX) && time >= 0 {

@@ -118,10 +118,10 @@ fn open_session(local: bool) -> Option<Internet> {
     unsafe {
         let _ = WinHttpSetTimeouts(handle, resolve, connect, send, receive);
     }
-    if !local {
-        if !set_option(&session, WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE) {
-            mactatus_core::log::error("http", "WinHTTP 압축 옵션을 켜지 못했어요.");
-        }
+    if !local
+        && !set_option(&session, WINHTTP_OPTION_DECOMPRESSION, WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE)
+    {
+        mactatus_core::log::error("http", "WinHTTP 압축 옵션을 켜지 못했어요.");
     }
     Some(session)
 }

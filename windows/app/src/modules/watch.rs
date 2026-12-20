@@ -138,7 +138,7 @@ fn parse(folder: &Path, buffer: &[u32], length: usize) -> Vec<Change> {
         let next = unsafe { (*entry).NextEntryOffset } as usize;
         let name_bytes = unsafe { (*entry).FileNameLength } as usize;
         let limit = if next == 0 { length - offset } else { next };
-        if limit > length - offset || next % 4 != 0 || name_bytes == 0 || name_bytes % 2 != 0
+        if limit > length - offset || !next.is_multiple_of(4) || name_bytes == 0 || !name_bytes.is_multiple_of(2)
             || name_bytes > limit.saturating_sub(header) {
             return vec![Change::Overflow];
         }
@@ -198,7 +198,7 @@ pub fn recent_files(folder: &Path, count: usize, skip: impl Fn(&str) -> bool) ->
             Some(FileEntry { name: entry.file_name().to_string_lossy().into_owned(), path, size: metadata.len(), time: created.max(modified) })
         })
         .collect();
-    files.sort_by(|a, b| b.time.cmp(&a.time));
+    files.sort_by_key(|entry| std::cmp::Reverse(entry.time));
     files.truncate(count);
     files
 }
