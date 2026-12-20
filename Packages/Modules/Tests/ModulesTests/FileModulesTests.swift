@@ -64,3 +64,22 @@ struct ClipboardRulesTests {
         #expect(ClipboardItem(content: .image("y.png"), sourceApp: ClipboardItem.screenshotSource).summary == "스크린샷")
     }
 }
+
+@Test func clipboardRejectsInvalidImagePaths() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let disk = ClipboardDisk(folder: folder)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let name = try #require(disk.saveImage(Data([1])))
+    let url = try #require(disk.imageURL(name))
+    for invalid in ["", ".", "..", "../" + name, url.path] {
+        #expect(disk.imageURL(invalid) == nil)
+        disk.discard([ClipboardItem(content: .image(invalid))])
+    }
+    #expect(FileManager.default.fileExists(atPath: url.path))
+    let link = disk.imagesFolder.appendingPathComponent(UUID().uuidString + ".png")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+    #expect(disk.imageURL(link.lastPathComponent) == nil)
+    disk.discard([ClipboardItem(content: .image(name))])
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+    #expect(ClipboardItem(content: .files([])).summary.isEmpty)
+}

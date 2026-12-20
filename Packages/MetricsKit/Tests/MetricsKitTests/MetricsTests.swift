@@ -66,3 +66,9 @@ struct LiveSamplerTests {
         #expect(snapshot.disk.map { $0.total > 0 } ?? false)
     }
 }
+
+@Test func batteryTemperatureInCelsius() {
+    #expect(BatteryReader.temperature(["Temperature": 3230], nested: [:]) == 32.3)
+    #expect(BatteryReader.temperature(["Temperature": 0], nested: ["Temperature": 2890]) == 28.9)
+    #expect(BatteryReader.temperature([:], nested: [:]) == nil)
+}

@@ -38,8 +38,8 @@ public struct ClipboardItem: Codable, Sendable, Equatable, Identifiable {
                 .first { !$0.isEmpty } ?? ""
         case .image: return sourceApp == Self.screenshotSource ? "스크린샷" : "이미지"
         case .files(let paths):
-            let names = paths.map { ($0 as NSString).lastPathComponent }
-            return names.count == 1 ? names[0] : "\(names[0]) 외 \(names.count - 1)개"
+            guard let first = paths.first.map({ ($0 as NSString).lastPathComponent }) else { return "" }
+            return paths.count == 1 ? first : "\(first) 외 \(paths.count - 1)개"
         }
     }
 
@@ -123,18 +123,30 @@ struct ClipboardDisk {
         let name = UUID().uuidString + ".png"
         do {
             try FileManager.default.createDirectory(at: imagesFolder, withIntermediateDirectories: true)
-            try png.write(to: imagesFolder.appendingPathComponent(name), options: .atomic)
+            let directory = try imagesFolder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard directory.isDirectory == true, directory.isSymbolicLink == false else { return nil }
+            try png.write(to: imagesFolder.appendingPathComponent(name), options: [.atomic, .completeFileProtection])
             return name
         } catch {
             return nil
         }
     }
 
-    func imageURL(_ name: String) -> URL { imagesFolder.appendingPathComponent(name) }
+    /// saveImage로 만든 이름과 일반 파일만 허용한다. 잘못된 이름을 다른 파일명으로 바꾸지 않는다.
+    func imageURL(_ name: String) -> URL? {
+        guard name.hasSuffix(".png"), let id = UUID(uuidString: String(name.dropLast(4))),
+              name == id.uuidString + ".png" else { return nil }
+        let url = imagesFolder.appendingPathComponent(name)
+        guard let directory = try? imagesFolder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              directory.isDirectory == true, directory.isSymbolicLink == false,
+              let file = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              file.isRegularFile == true, file.isSymbolicLink == false else { return nil }
+        return url
+    }
 
     func discard(_ items: [ClipboardItem]) {
         for item in items {
-            if case .image(let name) = item.content { try? FileManager.default.removeItem(at: imageURL(name)) }
+            if case .image(let name) = item.content, let url = imageURL(name) { try? FileManager.default.removeItem(at: url) }
         }
     }
 }

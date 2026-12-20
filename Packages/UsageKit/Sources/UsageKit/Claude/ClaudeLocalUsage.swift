@@ -23,13 +23,16 @@ actor ClaudeLocalUsage {
         for path in Self.recentLogFiles(since: today) {
             live.insert(path)
             guard let modified = (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { continue }
+            let totals: FileTotals
             if let cached = cache[path], cached.modified == modified, cached.day == today {
-                output += cached.outputTokens; input += cached.inputTokens; messages += cached.messages
-                continue
+                totals = cached
+            } else {
+                totals = Self.read(path: path, modified: modified, today: today)
+                cache[path] = totals
             }
-            let totals = Self.read(path: path, modified: modified, today: today)
-            cache[path] = totals
-            output += totals.outputTokens; input += totals.inputTokens; messages += totals.messages
+            output = Self.sum(output, totals.outputTokens)
+            input = Self.sum(input, totals.inputTokens)
+            messages += totals.messages
         }
         cache = cache.filter { live.contains($0.key) }
         guard messages > 0 else { return [] }
@@ -38,25 +41,54 @@ actor ClaudeLocalUsage {
 
     private static func read(path: String, modified: Date, today: Date) -> FileTotals {
         var totals = FileTotals(modified: modified, day: today)
-        guard let data = FileManager.default.contents(atPath: path) else { return totals }
+        guard let handle = try? FileHandle(forReadingFromFileAtPath: path) else {
+            totals.modified = .distantPast
+            return totals
+        }
+        defer { try? handle.close() }
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        for line in data.split(separator: UInt8(ascii: "\n")) where line.count > 20 {
-            // 빠른 걸러내기: usage가 없는 줄은 JSON을 풀지 않는다
-            guard line.firstRange(of: Data(#""usage""#.utf8)) != nil,
-                  let row = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
-                  row["type"] as? String == "assistant",
-                  let message = row["message"] as? [String: Any],
-                  let usage = message["usage"] as? [String: Any],
-                  let stamp = (row["timestamp"] as? String).flatMap(iso.date(from:)),
-                  stamp >= today else { continue }
-            let key = "\(message["id"] as? String ?? "")|\(row["requestId"] as? String ?? "")"
-            guard totals.seen.insert(key).inserted else { continue }
-            totals.outputTokens += (usage["output_tokens"] as? Int) ?? 0
-            totals.inputTokens += ((usage["input_tokens"] as? Int) ?? 0) + ((usage["cache_creation_input_tokens"] as? Int) ?? 0)
-            totals.messages += 1
+        var lines = JSONLines()
+        func consume(_ line: Data) {
+            if line.count > 20 { countLine(line, into: &totals, iso: iso, today: today) }
+        }
+        do {
+            while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+                lines.append(chunk, onLine: consume)
+            }
+            lines.finish(onLine: consume)
+        } catch {
+            // 다음 갱신에서 같은 파일을 다시 읽는다.
+            totals.modified = .distantPast
         }
         return totals
+    }
+
+    private static func sum(_ a: Int, _ b: Int) -> Int {
+        let (total, overflow) = a.addingReportingOverflow(b)
+        return overflow ? Int.max : total
+    }
+
+    private static func countLine(_ line: Data, into totals: inout FileTotals, iso: ISO8601DateFormatter, today: Date) {
+        // 빠른 걸러내기: usage가 없는 줄은 JSON을 풀지 않는다
+        guard line.firstRange(of: Data(#""usage""#.utf8)) != nil,
+              let row = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+              row["type"] as? String == "assistant",
+              let message = row["message"] as? [String: Any],
+              let usage = message["usage"] as? [String: Any],
+              let stamp = (row["timestamp"] as? String).flatMap(iso.date(from:)),
+              stamp >= today else { return }
+        func tokens(_ key: String) -> Int { max(0, usage[key] as? Int ?? 0) }
+        let output = tokens("output_tokens")
+        let input = sum(tokens("input_tokens"), tokens("cache_creation_input_tokens"))
+        // ID가 둘 다 없으면 타임스탬프·토큰으로 구분한다(키가 "|"로 겹치지 않게).
+        let id = message["id"] as? String ?? ""
+        let request = row["requestId"] as? String ?? ""
+        let key = (!id.isEmpty || !request.isEmpty) ? "\(id)|\(request)" : "anon|\(row["timestamp"] as? String ?? "")|\(input)|\(output)"
+        guard totals.seen.insert(key).inserted else { return }
+        totals.outputTokens = sum(totals.outputTokens, output)
+        totals.inputTokens = sum(totals.inputTokens, input)
+        totals.messages += 1
     }
 
     /// CLI와 데스크톱 앱 세션 로그 중 오늘 수정된 파일.
@@ -72,8 +104,9 @@ actor ClaudeLocalUsage {
         for root in roots {
             guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]) else { continue }
             for case let url as URL in walker where url.pathExtension == "jsonl" {
-                let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-                if let modified = values?.contentModificationDate, modified >= day { files.append(url.path) }
+                guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]),
+                      values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+                if let modified = values.contentModificationDate, modified >= day { files.append(url.path) }
             }
         }
         return files

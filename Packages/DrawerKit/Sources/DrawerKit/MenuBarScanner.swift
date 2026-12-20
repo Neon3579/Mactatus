@@ -16,11 +16,12 @@ func axString(_ element: AXUIElement, _ attribute: String) -> String? {
 }
 
 func axFrame(_ element: AXUIElement) -> CGRect? {
-    guard let position = axValue(element, kAXPositionAttribute), let size = axValue(element, kAXSizeAttribute) else { return nil }
+    guard let position = axValue(element, kAXPositionAttribute), let size = axValue(element, kAXSizeAttribute),
+          CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
     var point = CGPoint.zero
     var extent = CGSize.zero
-    AXValueGetValue(position as! AXValue, .cgPoint, &point)
-    AXValueGetValue(size as! AXValue, .cgSize, &extent)
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
     return CGRect(origin: point, size: extent)
 }
 
@@ -35,7 +36,7 @@ func axLabel(_ element: AXUIElement) -> String {
 func extrasElements(pid: pid_t) -> [AXUIElement] {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.5)
-    guard let bar = axValue(app, "AXExtrasMenuBar") else { return [] }
+    guard let bar = axValue(app, "AXExtrasMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
     return axValue(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] ?? []
 }
 

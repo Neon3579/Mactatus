@@ -145,10 +145,6 @@ public final class DrawerController {
         guard AXIsProcessTrusted() else { return false }
         let current = await scanner.scan()
         let blocked = current.items.contains { !$0.isOwn && $0.frame.width > 0 && $0.frame.intersects(rect) }
-        // 진단(임시): 노치 왼쪽 근처 아이콘 위치
-        let near = current.items.filter { $0.frame.minX < rect.maxX + 300 && !$0.isOwn }
-            .map { "\($0.displayName) x\(Int($0.frame.minX))~\(Int($0.frame.maxX)) y\(Int($0.frame.minY))" }
-        DrawerDebug.log("자리 확인: 날개 x\(Int(rect.minX))~\(Int(rect.maxX)) → \(blocked ? "가림" : "비어 있음"), « \(current.chevron.map { "x\(Int($0.minX))" } ?? "없음") | \(near.joined(separator: ", "))")
         return blocked
     }
 
@@ -226,25 +222,5 @@ private final class ToggleTarget: NSObject {
 
     @objc func openSettings(_ sender: Any?) {
         controller?.openMenuBarSettings()
-    }
-}
-
-/// 진단 기록(임시): ~/Library/Logs/Mactatus/drawer.log (1MB 넘으면 새로 시작)
-enum DrawerDebug {
-    static func log(_ message: String) {
-        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Mactatus")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("drawer.log")
-        if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int, size > 1_000_000 {
-            try? FileManager.default.removeItem(at: url)
-        }
-        let line = "\(Date().formatted(date: .omitted, time: .standard)) \(message)\n"
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data(line.utf8))
-            try? handle.close()
-        } else {
-            try? line.write(to: url, atomically: true, encoding: .utf8)
-        }
     }
 }

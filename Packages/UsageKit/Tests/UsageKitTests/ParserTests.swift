@@ -146,3 +146,27 @@ struct NetworkErrorTests {
         #expect(!URLError(.badServerResponse).isTransient)
     }
 }
+
+@Test func codexReplyHandlesSplitLines() {
+    let reply = CodexReply()
+    #expect(!reply.receive(Data("{\"id\":1}\n{\"id\": 2".utf8)))
+    #expect(!reply.receive(Data(",\"result\":{}}".utf8)))
+    #expect(reply.receive(Data("\n".utf8)))
+    #expect(reply.data == Data("{\"id\": 2,\"result\":{}}".utf8))
+}
+
+@Test func codexReplyHandlesEOF() {
+    let reply = CodexReply()
+    #expect(!reply.receive(Data("{\"id\":2,\"error\":{}}".utf8)))
+    #expect(reply.receive(Data()))
+    #expect(reply.data != nil)
+}
+
+@Test func skipsOversizedLinesAndKeepsLastLine() {
+    var lines = JSONLines(limit: 4)
+    var result: [Data] = []
+    lines.append(Data("12345".utf8)) { result.append($0) }
+    lines.append(Data("tail\n1234\nend".utf8)) { result.append($0) }
+    lines.finish { result.append($0) }
+    #expect(result == [Data("1234".utf8), Data("end".utf8)])
+}

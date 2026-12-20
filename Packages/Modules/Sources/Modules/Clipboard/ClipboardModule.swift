@@ -100,12 +100,18 @@ public final class ClipboardModule: NotchModule {
     /// 클립보드에 다시 넣는다(붙여넣기는 하지 않음).
     public func copy(_ item: ClipboardItem) {
         let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
         switch item.content {
-        case .text(let text): pasteboard.setString(text, forType: .string)
+        case .text(let text):
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
         case .image(let name):
-            if let image = NSImage(contentsOf: disk.imageURL(name)) { pasteboard.writeObjects([image]) }
-        case .files(let paths): pasteboard.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
+            guard let url = disk.imageURL(name), let image = NSImage(contentsOf: url) else { return }
+            pasteboard.clearContents()
+            pasteboard.writeObjects([image])
+        case .files(let paths):
+            guard !paths.isEmpty else { return }
+            pasteboard.clearContents()
+            pasteboard.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
         }
         ownChangeCount = pasteboard.changeCount
         // 다시 쓴 항목을 맨 앞으로
@@ -134,7 +140,7 @@ public final class ClipboardModule: NotchModule {
         disk.save(items)
     }
 
-    public func imageURL(_ name: String) -> URL { disk.imageURL(name) }
+    public func imageURL(_ name: String) -> URL? { disk.imageURL(name) }
 
     // MARK: - 노치 화면
 
@@ -159,9 +165,11 @@ public struct ClipboardRow: View {
                 switch item.content {
                 case .text: Image(systemName: "text.alignleft").foregroundStyle(.secondary)
                 case .image(let name):
-                    FileThumbnail(url: module.imageURL(name), size: 22)
-                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                case .files(let paths): FileThumbnail(url: URL(fileURLWithPath: paths[0]), size: 22)
+                    if let url = module.imageURL(name) {
+                        FileThumbnail(url: url, size: 22)
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    }
+                case .files(let paths): if let first = paths.first { FileThumbnail(url: URL(fileURLWithPath: first), size: 22) }
                 }
             }
             .frame(width: 22, height: 22)

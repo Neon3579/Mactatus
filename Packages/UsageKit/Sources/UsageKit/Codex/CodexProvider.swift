@@ -1,5 +1,6 @@
 // 비공식: ChatGPT 백엔드 사용량 API와 `codex app-server` JSON-RPC. macOS 27.0.1 · codex 0.159에서 확인.
 import CoreKit
+import Darwin
 import Foundation
 
 /// Codex 사용량.
@@ -71,6 +72,33 @@ struct CodexAuth {
 
 // MARK: - codex app-server
 
+final class CodexReply: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines = JSONLines()
+    private var reply: Data?
+
+    /// 빈 조각은 EOF다. 초기화 응답이나 알림은 기다리는 응답이 아니다.
+    func receive(_ chunk: Data) -> Bool {
+        lock.withLock {
+            if reply != nil { return true }
+            var match: Data?
+            func check(_ line: Data) {
+                guard match == nil, let object = JSON.object(line), object["id"] as? Int == 2 else { return }
+                match = line
+            }
+            if chunk.isEmpty {
+                lines.finish(onLine: check)
+            } else {
+                lines.append(chunk, onLine: check)
+            }
+            reply = match
+            return match != nil || chunk.isEmpty
+        }
+    }
+
+    var data: Data? { lock.withLock { reply } }
+}
+
 enum CodexAppServer {
     /// npm으로 설치된 codex가 깨져 있을 수 있어 ChatGPT 앱에 들어 있는 것을 먼저 쓴다.
     static func binary() async -> String? {
@@ -92,20 +120,21 @@ enum CodexAppServer {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
 
-        let buffer = DataBuffer()
+        let reply = CodexReply()
         let found = Signal()
-        output.fileHandleForReading.readabilityHandler = { handle in
-            let chunk = handle.availableData
-            guard !chunk.isEmpty else { found.fire(); return }
-            buffer.append(chunk)
-            if buffer.text.contains(#""id":2"#) { found.fire() }
+        let writer = input.fileHandleForWriting
+        // 프로세스 전체의 SIGPIPE 처리 방식을 바꾸지 않는다.
+        guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
+            throw UsageIssue.failed("codex 입력 파이프 설정 실패")
         }
-        do { try process.run() } catch { throw UsageIssue.failed("codex 실행 실패: \(error.localizedDescription)") }
-        let box = UncheckedBox(process)
+        output.fileHandleForReading.readabilityHandler = { handle in
+            if reply.receive(handle.availableData) { found.fire() }
+        }
         defer {
             output.fileHandleForReading.readabilityHandler = nil
-            if box.value.isRunning { box.value.terminate() }
+            try? writer.close()
         }
+        do { try process.run() } catch { throw UsageIssue.failed("codex 실행 실패: \(error.localizedDescription)") }
 
         func send(_ message: [String: Any]) {
             guard let data = try? JSONSerialization.data(withJSONObject: message) else { return }
@@ -115,12 +144,22 @@ enum CodexAppServer {
         send(["method": "initialized"])
         send(["id": 2, "method": "account/rateLimits/read"])
 
-        let timer = Task.detached { try? await Task.sleep(for: .seconds(timeout)); found.fire() }
-        await found.wait()
+        let timer = Task.detached {
+            do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
+            found.fire()
+        }
+        await withTaskCancellationHandler { await found.wait() } onCancel: { found.fire() }
         timer.cancel()
-
-        for line in buffer.text.split(separator: "\n") {
-            guard let message = JSON.object(Data(line.utf8)), (message["id"] as? Int) == 2 else { continue }
+        if process.isRunning {
+            process.terminate()
+            let box = UncheckedBox(process)
+            Task.detached {
+                try? await Task.sleep(for: .seconds(1))
+                if box.value.isRunning { kill(box.value.processIdentifier, SIGKILL) }
+            }
+        }
+        try Task.checkCancellation()
+        if let data = reply.data, let message = JSON.object(data) {
             if let result = message["result"] as? [String: Any] { return result }
             let error = (message["error"] as? [String: Any])?["message"] as? String ?? "알 수 없는 오류"
             throw UsageIssue.failed("codex 응답 오류: \(error)")

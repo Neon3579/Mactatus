@@ -69,7 +69,7 @@ public final class UsageStore {
             // 네트워크가 아닌 실패가 이어지면 조회 간격을 늘린다(최대 4배)
             let failures = consecutiveFailures[provider.id, default: 0]
             guard failures > 0, let last = states[provider.id]?.lastAttempt else { return true }
-            return Date().timeIntervalSince(last) >= interval() * Double(min(1 << failures, 4)) * 0.9
+            return Date().timeIntervalSince(last) >= interval() * Double(1 << min(failures, 2)) * 0.9
         }
         for provider in targets { states[provider.id, default: ProviderState()].isLoading = true }
 

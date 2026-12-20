@@ -185,16 +185,17 @@ final class NetworkSampler {
         var offset = 0
         buffer.withUnsafeBytes { raw in
             while offset + MemoryLayout<if_msghdr>.size <= length {
-                let header = raw.load(fromByteOffset: offset, as: if_msghdr.self)
-                guard header.ifm_msglen > 0 else { break }
-                if Int32(header.ifm_type) == RTM_IFINFO2 {
-                    let message = raw.load(fromByteOffset: offset, as: if_msghdr2.self)
+                let header = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr.self)
+                let msgLen = Int(header.ifm_msglen)
+                guard msgLen >= MemoryLayout<if_msghdr>.size, offset + msgLen <= length else { break }
+                if Int32(header.ifm_type) == RTM_IFINFO2, msgLen >= MemoryLayout<if_msghdr2>.size {
+                    let message = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
                     if names[message.ifm_index]?.hasPrefix("en") == true {
                         down += message.ifm_data.ifi_ibytes
                         up += message.ifm_data.ifi_obytes
                     }
                 }
-                offset += Int(header.ifm_msglen)
+                offset += msgLen
             }
         }
         return (down, up)
@@ -232,6 +233,16 @@ final class NetworkSampler {
 // MARK: - 배터리
 
 enum BatteryReader {
+    /// AppleSmartBattery 레지스트리 온도는 섭씨 100분의 1 단위다.
+    static func temperature(_ top: [String: Any], nested: [String: Any]) -> Double? {
+        for source in [top, nested] {
+            if let raw = source["Temperature"] as? NSNumber, raw.doubleValue.isFinite, raw.doubleValue > 0 {
+                return raw.doubleValue / 100
+            }
+        }
+        return nil
+    }
+
     static func read() -> BatteryReading? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
@@ -268,7 +279,7 @@ enum BatteryReader {
             if let adapter = smart["AdapterDetails"] as? [String: Any], let watts = adapter["Watts"] as? Int, watts > 0, onAC {
                 reading.adapterWatts = watts
             }
-            if let temp = smart["Temperature"] as? Int { reading.temperature = Double(temp) / 100 }
+            reading.temperature = temperature(top, nested: nested)
         }
         return reading
     }
