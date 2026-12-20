@@ -13,7 +13,7 @@
 
 폴더 구조는 PLAN.md 5장을 따른다. Xcode 프로젝트 대신 루트의 `Package.swift` 하나로 빌드한다(Xcode에서 열 수 있음).
 
-①·②만 옮긴 **Windows 버전**이 `windows/`에 따로 있다(C#·WPF). 그쪽 작업은 맨 아래 "Windows 버전"과 [windows/README.md](windows/README.md)를 따른다.
+**Windows 버전**이 `windows/`에 따로 있다(다이나믹 아일랜드 하나에 모든 기능, Rust로 다시 만드는 중). 그쪽 작업은 맨 아래 "Windows 버전"과 [windows/README.md](windows/README.md)를 따른다.
 
 ## 환경
 
@@ -82,12 +82,13 @@
 
 결정 사항은 PLAN.md 12장, 빌드·확인 방법과 폴더 구조는 [windows/README.md](windows/README.md). 위의 보안·개인정보·비공식 경로·디자인 규칙은 그대로 적용한다(`~/.claude` 등은 `%USERPROFILE%\.claude` 등으로 읽는다).
 
-- 대상: **Windows 11 x64**. C# · .NET 10 · WPF 기본 Fluent 테마(`ThemeMode="System"`). Windows 10용 대체 디자인은 만들지 않지만 켜졌을 때 죽으면 안 된다
-- 범위: ① AI 사용량, ② 시스템 리소스(알림 영역 아이콘 + 창 + 설정 창). 노치 허브·메뉴바 서랍·음악·클립보드·블루투스는 만들지 않는다
-- Windows에서: `build.cmd`(→ `build\Mactatus\Mactatus.exe`), `run.cmd`(빌드 후 다시 띄움), `test.cmd [이름]`, `Mactatus.exe --snapshot <폴더>`, `Mactatus.exe --metrics-detail`
-- 리눅스(클라우드 세션)에서: `dotnet build windows/Mactatus.Windows.slnx`, `dotnet run --project windows/tests/Mactatus.Core.Tests`. 화면은 Wine으로 "죽지 않고 그려지는지"만 본다(방법은 README)
-- NuGet 패키지를 쓰지 않는다. 추가하려면 먼저 사용자에게 물어본다
-- Windows API가 필요 없는 계산(파서·창 위치·설정·측정 계산)은 `Mactatus.Core`에 두고 테스트한다. Win32 선언은 `Interop/Native.cs` 한곳에
-- 색은 Fluent 리소스 키로만 쓴다(고대비에서 시스템 색으로 바뀌게). 예외는 상태 색상 3개
-- `.cmd` 파일은 ASCII만(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽음), `.csproj`·`.props`의 XML 주석에 `--` 금지(MSBuild 실패)
+- **Rust로 다시 만드는 중**(2026-12-19 사용자 결정, PLAN.md 12장 R1~R7). C#판(`windows/src`, `windows/tests`)은 옮길 때 참고만 하고, Rust판이 같은 기능을 갖추면 지운다
+- 대상: **Windows 11 x64**. Windows 10용 대체 디자인은 만들지 않지만 켜졌을 때 죽으면 안 된다
+- 범위: 다이나믹 아일랜드(AI 사용량·시스템·음악·다운로드·파일 트레이·스크린샷·클립보드·블루투스·상태 팝업) + 알림 영역 아이콘 + 설정 창. 메뉴바 서랍은 만들지 않는다
+- Rust stable, `x86_64-pc-windows-gnu`. 외부 크레이트는 `windows` 0.58만(0.59 이후는 raw-dylib라 gnu 도구 모음으로 연결이 안 된다). 다른 크레이트를 넣으려면 먼저 사용자에게 묻는다
+- `windows/core`(Windows API 없음, 어디서나 `cargo test`) + `windows/app`(Win32). Windows API가 필요 없는 계산은 core에 두고 테스트한다
+- 이 PC에서 빌드할 때: 저장소 경로의 한글 때문에 `CARGO_TARGET_DIR=%LOCALAPPDATA%\mactatus-target`, raw-dylib는 안 쓰지만 `dlltool`이 필요한 경우를 위해 rustup의 `self-contained` 폴더를 PATH에 넣는다(`build.cmd`가 해 준다)
+- 화면은 Direct2D 소프트웨어 렌더링 + DirectWrite로 직접 그린다(GPU 장치를 만들지 않는다). 아일랜드는 순수 검정, 그 밖의 색은 Windows 설정(다크·라이트·고대비·강조 색)에서 가져온다. 예외는 상태 색상 3개
+- 비공식 API·경로를 쓰는 코드는 한 파일에 모으고 맨 위 주석에 "비공식"과 확인한 Windows 버전을 적는다
+- `.cmd` 파일은 ASCII만(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽음)
 - 사용량 조회는 macOS판과 같은 테스트 샘플(`Packages/UsageKit/Tests/UsageKitTests/Fixtures`)을 쓴다. 파서를 바꾸면 두 쪽 테스트를 모두 돌린다
