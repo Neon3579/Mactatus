@@ -536,6 +536,7 @@ impl App {
     }
 
     fn start(&mut self) {
+        crate::modules::banners::restore();
         self.update_usage_icon(true);
         self.update_system_icon(true);
         let settings = self.settings.get();

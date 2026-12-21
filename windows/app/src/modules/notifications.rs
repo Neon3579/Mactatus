@@ -89,6 +89,8 @@ pub struct Notifications {
     pub realtime: bool,
     /// Windows 배너 숨김 모드(방해 금지 중에도 아일랜드 알림 + 미등록 시 2초 폴백)
     pub quiet_mode: bool,
+    banners: Option<super::banners::HiddenBanners>,
+    ready: bool,
     requests: Sender<Request>,
     hook: HWINEVENTHOOK,
 }
@@ -111,7 +113,7 @@ impl Notifications {
         }).collect();
         Self {
             notices, unavailable: false, realtime: false, quiet_mode: false,
-            requests: mpsc::channel().0, hook: HWINEVENTHOOK::default(),
+            banners: None, ready: false, requests: mpsc::channel().0, hook: HWINEVENTHOOK::default(),
         }
     }
 
@@ -141,13 +143,22 @@ impl Notifications {
         if hook.is_invalid() {
             log::error("notifications", "알림 배너를 지켜볼 수 없어요.");
         }
-        Notifications { notices: Vec::new(), unavailable: false, realtime: false, quiet_mode, requests, hook }
+        Notifications { notices: Vec::new(), unavailable: false, realtime: false, quiet_mode, banners: None, ready: false, requests, hook }
     }
 
     pub fn set_quiet_mode(&mut self, quiet_mode: bool) {
         if self.quiet_mode != quiet_mode {
             self.quiet_mode = quiet_mode;
+            self.sync_banners();
             let _ = self.requests.send(Request::QuietMode(quiet_mode));
+        }
+    }
+
+    fn sync_banners(&mut self) {
+        if self.ready && self.quiet_mode {
+            self.banners.get_or_insert_with(Default::default).refresh();
+        } else {
+            self.banners = None;
         }
     }
 
@@ -159,10 +170,16 @@ impl Notifications {
     pub fn handle(&mut self, update: Update, signals: &mut Vec<Signal>) {
         match update {
             Update::Unavailable => {
+                self.ready = false;
+                self.sync_banners();
                 self.unavailable = true;
                 self.realtime = false;
             }
             Update::List { notices, arrived, realtime } => {
+                if !self.ready || !arrived.is_empty() {
+                    self.ready = true;
+                    self.sync_banners();
+                }
                 self.unavailable = false;
                 self.realtime = realtime;
                 self.notices = notices;
@@ -357,7 +374,13 @@ fn run(post: &Post, sender: &Sender<Request>, receiver: &Receiver<Request>, mut 
     let mut recheck: Option<Instant> = None;
     let mut read = true;
     loop {
-        if read && let Some(ReadResult::Changed(notices, ids)) = reader.read(&listener, known.as_ref()) {
+        let result = if read { reader.read(&listener, known.as_ref()) } else { Some(ReadResult::Unchanged) };
+        if result.is_none() {
+            post(ModuleEvent::Notifications(Update::Unavailable));
+            known = None;
+            recheck = Some(Instant::now() + Duration::from_secs(10));
+        }
+        if let Some(ReadResult::Changed(notices, ids)) = result {
             let oldest = mactatus_core::time::now_ms() - FRESH_MS;
             let arrived: Vec<u32> = match &known {
                 Some(prev) => notices.iter().filter(|notice| !prev.contains(&notice.id) && notice.time >= oldest).map(|notice| notice.id).collect(),

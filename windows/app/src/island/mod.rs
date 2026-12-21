@@ -19,6 +19,7 @@ mod blur_test;
 mod clipboard_tab;
 mod drop;
 mod files_tab;
+mod frame_clock;
 mod fullscreen;
 mod hotzone;
 pub use hotzone::OUTSIDE_CLICK;
@@ -41,13 +42,13 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::Ime::{GCS_COMPSTR, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_UP, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
+    GetCapture, GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_CONTROL, VK_DOWN, VK_UP, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP,
     HWND_TOPMOST, IDC_ARROW, IsWindow, KillTimer, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOOWNERZORDER, SWP_NOSIZE, SetCoalescableTimer, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_CHAR,
-    WM_DPICHANGED, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_CAPTURECHANGED, WM_DPICHANGED, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
     WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WNDPROC, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
@@ -77,7 +78,7 @@ const ABN_FULLSCREENAPP: usize = 2;
 
 const CLASS_NAME: PCWSTR = w!("Mactatus.Island");
 
-const TIMER_ANIMATE: usize = 1;
+const TIMER_FRAME_BACKUP: usize = 1;
 const TIMER_HOVER: usize = 2;
 const TIMER_LEAVE: usize = 3;
 const TIMER_FLASH: usize = 4;
@@ -85,8 +86,7 @@ const TIMER_CLOCK: usize = 5;
 /// 맨 위로 올린 아일랜드를 바탕화면 높이로 내릴 때가 됐는지 본다
 const TIMER_SINK: usize = 6;
 const TIMER_VISIBILITY: usize = 7;
-const TIMER_PEEK: usize = 8;
-const TIMER_NOTICE_FADE: usize = 9;
+
 
 fn peek_progress(seconds: f32) -> f32 {
     1.0 - (1.0 - seconds / 0.18).clamp(0.0, 1.0).powi(3)
@@ -99,7 +99,6 @@ fn peek_eases_out_at_summary() {
     assert_eq!(peek_progress(0.22), 1.0);
 }
 
-const FRAME_MS: u32 = 8;
 const HOVER_DELAY_MS: u32 = 200;
 const LEAVE_DELAY_MS: u32 = 400;
 /// AI 사용량 탭의 "n분 전 업데이트"·리셋까지 남은 시간, 목록의 "n분 전"
@@ -108,6 +107,11 @@ const CLOCK_MS: u32 = 30_000;
 const MEDIA_CLOCK_MS: u32 = 1_000;
 /// 이만큼 움직이면 끌기로 본다(DIP)
 const DRAG_DISTANCE: f32 = 6.0;
+const NOTICE_SWIPE: f32 = 36.0;
+
+fn notice_swiped((x, y): (f32, f32), (px, py): (f32, f32)) -> bool {
+    (x - px).abs() >= NOTICE_SWIPE || py - y >= NOTICE_SWIPE
+}
 /// 내용이 나타나거나 사라지는 시간
 const REVEAL_SECONDS: f32 = 0.28;
 /// 휠 한 칸
@@ -217,6 +221,7 @@ pub struct Island {
     animating: bool,
     last_step: Instant,
     placement: Placement,
+    frames: frame_clock::FrameClock,
     /// TrackMouseEvent를 걸어 둠
     tracking: bool,
     mouse_inside: bool,
@@ -307,6 +312,7 @@ impl Island {
             animating: false,
             last_step: Instant::now(),
             placement: Placement::primary(),
+            frames: frame_clock::FrameClock::new(hwnd),
             tracking: false,
             mouse_inside: false,
             options,
@@ -396,7 +402,6 @@ impl Island {
 
     fn stop_peek(&mut self) {
         if self.peek.take().is_some() {
-            self.kill_timer(TIMER_PEEK);
             self.painted_key = None;
         }
     }
@@ -413,9 +418,7 @@ impl Island {
             self.width.snap(self.view.compact_width);
             self.height.snap(self.view.compact_height);
             self.peek = Some(Instant::now());
-            if unsafe { SetTimer(self.hwnd, TIMER_PEEK, FRAME_MS, None) } == 0 {
-                self.stop_peek();
-            }
+            self.request_frame();
             self.render(gfx, data);
         }
         self.raise(false);
@@ -455,7 +458,21 @@ impl Island {
         }
     }
 
+    fn showing_notice(&self) -> bool {
+        self.view.flash.as_ref().is_some_and(|f| matches!(f.icon, FlashIcon::Notice { .. }))
+    }
+
+    fn end_notice_press(&mut self) {
+        if self.showing_notice() && self.press_point.take().is_some() {
+            self.view.interaction.pressed = None;
+            unsafe {
+                if GetCapture() == self.hwnd { let _ = ReleaseCapture(); }
+            }
+        }
+    }
+
     fn clear_flash(&mut self) {
+        self.end_notice_press();
         self.kill_timer(TIMER_FLASH);
         self.view.flash = None;
     }
@@ -621,6 +638,9 @@ impl Island {
         if let Some(previous) = &self.view.flash {
             flash.combine(previous);
         }
+        // 교체 전 알림을 누르고 있던 손을 떼도 새 알림이 열리지 않는다.
+        self.end_notice_press();
+        self.press_point = None;
         let duration = flash.duration_ms.max(500);
         self.view.flash = Some(flash);
         self.painted_key = None;
@@ -677,6 +697,7 @@ impl Island {
         if (placement.scale - self.placement.scale).abs() > 0.001 {
             self.surface = None;
         }
+        self.frames.reset_output();
         self.placement = placement;
         self.sync_hook();
         self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
@@ -698,9 +719,19 @@ impl Island {
         match message {
             WM_MOUSEMOVE => self.mouse_move(gfx, data, self.client_point(lparam)),
             WM_MOUSELEAVE => self.mouse_left(gfx, data),
+            WM_CAPTURECHANGED => {
+                if self.showing_notice() {
+                    self.press_point = None;
+                    self.view.interaction.pressed = None;
+                }
+            }
             WM_LBUTTONDOWN => {
                 let point = self.client_point(lparam);
                 self.press_point = Some(point);
+                if self.showing_notice() {
+                    unsafe { SetCapture(self.hwnd); }
+                    return Some(LRESULT(0));
+                }
                 self.view.interaction.pressed = self.target_at(point);
                 if self.view.expanded {
                     self.render_if_settled(gfx, data);
@@ -708,7 +739,20 @@ impl Island {
             }
             WM_LBUTTONUP => {
                 let point = self.client_point(lparam);
-                self.press_point = None;
+                if self.showing_notice() {
+                    if let Some(start) = self.press_point {
+                        self.end_notice_press();
+                        if notice_swiped(point, start) {
+                            self.dismiss_flash(gfx, data);
+                        } else if (point.0 - start.0).hypot(point.1 - start.1) <= DRAG_DISTANCE {
+                            self.click_flash(gfx, data);
+                        }
+                    }
+                    return Some(LRESULT(0));
+                }
+                if self.press_point.take().is_none() && !self.view.expanded {
+                    return Some(LRESULT(0));
+                }
                 let pressed = self.view.interaction.pressed.take();
                 let target = self.target_at(point);
                 if self.view.expanded {
@@ -792,6 +836,9 @@ impl Island {
                 }
             }
             WM_ISLAND_DROP => self.drop_message(gfx, data, wparam.0),
+            frame_clock::FRAME => {
+                if self.frames.received(wparam.0) { self.frame(gfx, data); }
+            }
             WM_TIMER => self.timer(gfx, data, wparam.0),
             WM_ISLAND_ACTIVATE => {
                 self.active = unsafe { GetForegroundWindow() } == self.hwnd;
@@ -1034,16 +1081,13 @@ impl Island {
         if !self.animating {
             self.animating = true;
             self.last_step = Instant::now();
-            unsafe { SetTimer(self.hwnd, TIMER_ANIMATE, FRAME_MS, None) };
+            self.request_frame();
             self.render(gfx, data);
         }
     }
 
     fn stop_animation(&mut self) {
-        if self.animating {
-            self.animating = false;
-            self.kill_timer(TIMER_ANIMATE);
-        }
+        self.animating = false;
         if !self.view.expanded {
             // 닫히는 장면까지는 탭을 남기고, 이후에는 숨겨진 본문 측정도 멈춘다.
             self.view.selected = None;
@@ -1064,14 +1108,47 @@ impl Island {
         }
     }
 
-    fn tick(&mut self, gfx: &Gfx, data: &IslandData) {
+    fn request_frame(&mut self) {
+        // 디스플레이 전환 중 신호가 끊기거나 스레드를 시작하지 못해도 멈추지 않는다.
+        self.frames.request(self.placement.monitor);
+        unsafe { SetTimer(self.hwnd, TIMER_FRAME_BACKUP, 16, None); }
+    }
+
+    fn needs_frame(&self) -> bool {
+        self.animating || self.peek.is_some() || self.view.interaction.notice_hover.is_active()
+    }
+
+    fn frame(&mut self, gfx: &Gfx, data: &IslandData) {
+        self.kill_timer(TIMER_FRAME_BACKUP);
+        if !self.needs_frame() { return; }
+
+        if self.peek.is_some_and(|start| start.elapsed().as_secs_f32() >= 0.18) {
+            self.stop_peek();
+            self.evaluate_full_screen(gfx, data);
+        }
+        self.view.interaction.notice_hover.tick(Instant::now());
+        if self.animating { self.step_animation(); }
+        // 그리는 동안 다음 수직 귀선을 기다리고, 동시 효과는 한 번에 그린다.
+        if self.needs_frame() { self.request_frame(); }
+        self.render(gfx, data);
+    }
+
+    fn step_animation(&mut self) {
         let now = Instant::now();
         let seconds = (now - self.last_step).as_secs_f32();
         self.last_step = now;
         let moving_width = self.width.step(seconds);
         let moving_height = self.height.step(seconds);
         let fading = self.reveal.step(seconds);
-        if !moving_width && !moving_height && !fading {
+        // 위치와 다음 1/60초 동안의 이동량이 모두 1/4 픽셀 이내면
+        // 같은 크기의 창을 수십 번 더 그리지 않고 최종 레이아웃을 한 번만 그린다.
+        let settled = |spring: &Spring| {
+            let tolerance = 0.25 / self.placement.scale;
+            (spring.value - spring.target).abs() < tolerance && spring.velocity.abs() < tolerance * 60.0
+        };
+        if !fading && ((!moving_width && !moving_height) || (settled(&self.width) && settled(&self.height))) {
+            self.width.snap(self.width.target);
+            self.height.snap(self.height.target);
             self.stop_animation();
         } else if !self.view.expanded && !fading
             && (self.width.value - self.width.target).abs() < 1.0
@@ -1080,7 +1157,6 @@ impl Island {
             // 줄어드는 모습은 끝남: 1 DIP 안쪽의 남은 출렁임 때문에 탭 줄을 더 가리지 않게 먼저 내린다
             self.finish_collapse();
         }
-        self.render(gfx, data);
     }
 
     // 그리기
@@ -1243,7 +1319,6 @@ impl Island {
     }
 
     fn stop_notice_fade(&mut self) {
-        self.kill_timer(TIMER_NOTICE_FADE);
         self.view.interaction.notice_hover = Default::default();
     }
 
@@ -1259,9 +1334,7 @@ impl Island {
         let (old, new) = (notice_id(before), notice_id(after));
         if old == new { return; }
         self.view.interaction.notice_hover.transition(old, new, Instant::now());
-        if unsafe { SetTimer(self.hwnd, TIMER_NOTICE_FADE, 16, None) } == 0 {
-            self.stop_notice_fade();
-        }
+        self.request_frame();
     }
 
     fn mouse_move(&mut self, gfx: &Gfx, data: &IslandData, point: (f32, f32)) {
@@ -1277,6 +1350,10 @@ impl Island {
             if !self.view.expanded && self.view.flash.is_none() && self.options.hover_expand && !self.wheel_preview && !self.hidden {
                 unsafe { SetTimer(self.hwnd, TIMER_HOVER, HOVER_DELAY_MS, None) };
             }
+        }
+        if self.showing_notice() && self.press_point.is_some_and(|start| notice_swiped(point, start)) {
+            self.dismiss_flash(gfx, data);
+            return;
         }
         // 파일 항목을 누른 채 움직이면 끌기(파일로 꺼내기)
         if let (Some(pressed), Some((px, py))) = (self.view.interaction.pressed, self.press_point)
@@ -1314,7 +1391,7 @@ impl Island {
         self.fade_notice(data, before, None);
         self.tracking = false;
         self.mouse_inside = false;
-        if self.view.flash.is_some() { unsafe { SetTimer(self.hwnd, TIMER_FLASH, 1500, None) }; }
+        if self.view.flash.is_some() && !self.showing_notice() { unsafe { SetTimer(self.hwnd, TIMER_FLASH, 1500, None) }; }
         self.view.interaction.pointer = None;
         self.view.interaction.pressed = None;
         self.kill_timer(TIMER_HOVER);
@@ -1364,22 +1441,7 @@ impl Island {
                     }
                 }
             }
-            TIMER_PEEK => {
-                if let Some(start) = self.peek {
-                    if start.elapsed().as_secs_f32() >= 0.18 {
-                        self.stop_peek();
-                        self.evaluate_full_screen(gfx, data);
-                    }
-                    self.render(gfx, data);
-                }
-            }
-            TIMER_NOTICE_FADE => {
-                if !self.view.interaction.notice_hover.tick(Instant::now()) {
-                    self.kill_timer(TIMER_NOTICE_FADE);
-                }
-                self.render_if_settled(gfx, data);
-            }
-            TIMER_ANIMATE => self.tick(gfx, data),
+            TIMER_FRAME_BACKUP if self.frames.timeout() => self.frame(gfx, data),
             TIMER_HOVER => {
                 self.kill_timer(TIMER_HOVER);
                 if self.mouse_inside && !self.wheel_preview && self.options.hover_expand && !self.hidden && !self.view.expanded && self.view.flash.is_none() && !self.idle {
@@ -1398,9 +1460,9 @@ impl Island {
             }
             TIMER_FLASH => {
                 if self.view.flash.is_none() { self.kill_timer(TIMER_FLASH); return; }
-                if self.mouse_inside { return; }
-                self.kill_timer(TIMER_FLASH);
-                self.view.flash = None;
+                // Windows 알림은 마우스를 올려 두어도 최초 5초 타이머로 닫는다.
+                if self.mouse_inside && !self.showing_notice() { return; }
+                self.clear_flash();
                 self.data_changed(gfx, data);
                 // 알림 때문에만 올라왔으면 바로 내린다
                 if self.raised_for_flash && !self.busy() {
@@ -1713,7 +1775,7 @@ mod desktop {
 
 impl Drop for Island {
     fn drop(&mut self) {
-        for id in [TIMER_ANIMATE, TIMER_HOVER, TIMER_LEAVE, TIMER_FLASH, TIMER_CLOCK, TIMER_SINK, TIMER_VISIBILITY, TIMER_PEEK, TIMER_NOTICE_FADE] {
+        for id in [TIMER_FRAME_BACKUP, TIMER_HOVER, TIMER_LEAVE, TIMER_FLASH, TIMER_CLOCK, TIMER_SINK, TIMER_VISIBILITY] {
             self.kill_timer(id);
         }
         // 앱바·끌어 놓기 등록을 먼저 지운다
@@ -1770,6 +1832,16 @@ fn allow_flash(hidden: bool, idle: bool, expanded: bool, hotzone: bool, alerts: 
 }
 
 #[test]
+fn notification_swipe_threshold() {
+    let start = (90.0, 45.0);
+    for end in [(54.0, 45.0), (126.0, 45.0), (90.0, 9.0)] {
+        assert!(notice_swiped(end, start));
+    }
+    assert!(!notice_swiped((92.0, 44.0), start));
+    assert!(!notice_swiped((90.0, 90.0), start));
+}
+
+#[test]
 fn automatic_notifications_respect_hotzone_and_focus() {
     assert!(allow_flash(false, false, false, true, true));
     assert!(!allow_flash(false, false, false, false, true));
@@ -1814,7 +1886,7 @@ fn native_island_transitions() {
         island.flash(&gfx, &data, long);
         island.animate_to(&gfx, &data, false);
         assert_eq!((island.width.value, island.height.value), (412.0, 128.0));
-        island.flash(&gfx, &data, short);
+        island.flash(&gfx, &data, short.clone());
         island.animate_to(&gfx, &data, false);
         assert!(island.height.value > 76.0 && island.height.value < 128.0);
         assert!(island.view.flash.is_some() && island.raised);
@@ -1828,12 +1900,42 @@ fn native_island_transitions() {
         island.mouse_left(&gfx, &data);
         island.timer(&gfx, &data, TIMER_SINK);
         assert!(!island.raised);
+
+        let mut notice = short;
+        notice.detail = Some("Test App".into());
+        let down = LPARAM((32 << 16) | 96);
+        let right = LPARAM((32 << 16) | 256);
+        let opened = |island: &mut Island| island.take_commands().into_iter().any(|cmd|
+            matches!(cmd, Command::OpenNotification { app_name, .. } if app_name == "Test App"));
+        for action in [WM_TIMER, WM_MOUSEMOVE, WM_LBUTTONUP] {
+            island.flash(&gfx, &data, notice.clone());
+            island.handle(&gfx, &data, WM_MOUSEMOVE, WPARAM(0), down);
+            island.handle(&gfx, &data, WM_LBUTTONDOWN, WPARAM(0), down);
+            match action {
+                WM_TIMER => island.timer(&gfx, &data, TIMER_FLASH),
+                _ => { island.handle(&gfx, &data, action, WPARAM(0), right); }
+            }
+            island.handle(&gfx, &data, WM_LBUTTONUP, WPARAM(0), down);
+            assert!(!opened(&mut island) && !island.view.expanded);
+            assert!(!island.showing_notice());
+        }
+        island.flash(&gfx, &data, notice.clone());
+        island.handle(&gfx, &data, WM_LBUTTONDOWN, WPARAM(0), down);
+        island.flash(&gfx, &data, notice);
+        island.handle(&gfx, &data, WM_LBUTTONUP, WPARAM(0), down);
+        assert!(!opened(&mut island) && island.showing_notice());
+        for msg in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+            island.handle(&gfx, &data, msg, WPARAM(0), down);
+        }
+        assert!(opened(&mut island) && !island.showing_notice());
+        island.mouse_left(&gfx, &data);
+        island.animate_to(&gfx, &data, false);
         island.begin_peek(&gfx, &data);
         island.handle(&gfx, &data, hotzone::MESSAGE, WPARAM(0), LPARAM(0));
         assert!(island.peek.is_none() && !island.raised);
         island.begin_peek(&gfx, &data);
         island.peek = Some(Instant::now() - std::time::Duration::from_millis(300));
-        island.timer(&gfx, &data, TIMER_PEEK);
+        island.frame(&gfx, &data);
         assert!(island.peek.is_none() && is_topmost(island.hwnd) && island.wheel_preview);
         assert!(island.summary_visible());
         let point = LPARAM((15 << 16) | 40);
@@ -1847,12 +1949,36 @@ fn native_island_transitions() {
         assert_eq!(island.shown_tab(), Some(Tab::System));
         assert!(!island.wheel_preview);
         // 펼치는 첫 프레임부터 재사용 블러 창이 즉시 따라온다.
-        island.tick(&gfx, &data);
-        assert!(island.blur.visible());
         let t0 = Instant::now();
-        island.tick(&gfx, &data);
-        let frame_us = t0.elapsed().as_micros();
-        println!("Expanded animate blur tick={frame_us}us");
+        let mut frames = 0;
+        let mut intervals = Vec::new();
+        let mut costs = Vec::new();
+        let mut previous = t0;
+        let mut msg = MSG::default();
+        while island.needs_frame() {
+            assert!(t0.elapsed().as_secs() < 3, "animation stalled");
+            if unsafe { PeekMessageW(&mut msg, island.hwnd, frame_clock::FRAME, frame_clock::FRAME, PM_REMOVE).as_bool() } {
+                let begin = Instant::now();
+                island.handle(&gfx, &data, msg.message, msg.wParam, msg.lParam);
+                let end = Instant::now();
+                intervals.push((end - previous).as_micros());
+                costs.push((end - begin).as_micros());
+                previous = end;
+                assert!(island.blur.visible());
+                frames += 1;
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        assert!(frames > 1);
+        for (name, mut values) in [("submit interval", intervals), ("render", costs)] {
+            println!("{name} first 15 (us): {:?}", &values[..15.min(values.len())]);
+            values.sort_unstable();
+            println!("{name} p50={} p95={} max={} us", values[frames/2], values[frames*95/100], values[frames-1]);
+        }
+        println!("Expanded animation: {frames} frames in {:?}", t0.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        assert!(!unsafe { PeekMessageW(&mut msg, island.hwnd, frame_clock::FRAME, frame_clock::FRAME, PM_REMOVE).as_bool() });
         island.animate_to(&gfx, &data, false);
         println!("System tab blur={}", island.blur.visible());
         // 휠 호출을 꺼도 바깥 클릭으로 접는다. 메뉴나 파일 드래그 중에는 유지한다.
@@ -1876,6 +2002,8 @@ fn native_island_transitions() {
         let mut msg = MSG::default();
         let hwnd = island.hwnd;
         let next_click = |msg: &mut MSG| unsafe { PeekMessageW(msg, hwnd, OUTSIDE_CLICK, OUTSIDE_CLICK, PM_REMOVE).as_bool() };
+        // 애니메이션 측정 중에 들어온 실제 클릭과 아래 합성 클릭을 분리한다.
+        while next_click(&mut msg) {}
         hotzone::test_click(POINT { x: (bounds.left + bounds.right) / 2, y: bounds.top + 32 });
         assert!(!next_click(&mut msg));
         hotzone::test_click(POINT { x: bounds.left - 20, y: bounds.bottom + 20 });
@@ -1897,7 +2025,7 @@ fn native_island_transitions() {
         island.begin_peek(&gfx, &data);
         island.set_idle(&gfx, &data, true);
         assert!(!island.blur.visible());
-        island.timer(&gfx, &data, TIMER_PEEK);
+        island.frame(&gfx, &data);
         assert!(island.peek.is_none() && !island.raised && island.shown_tab().is_none());
     }
     shutdown_blur();

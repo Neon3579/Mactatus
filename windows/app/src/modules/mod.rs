@@ -2,6 +2,7 @@
 //! 모듈은 UI 스레드에서 앱이 들고 있고, 자료를 읽는 일은 각자 작업 스레드에서 해서 [`ModuleEvent`]로 보낸다.
 //! 모듈이 바뀌면 [`Signal`]을 남기고, 앱이 그것을 아일랜드에 넘긴다(다시 그리기·잠깐 알림).
 
+pub(crate) mod banners;
 pub mod bluetooth;
 pub mod clipboard;
 pub mod downloads;
@@ -147,11 +148,12 @@ impl Modules {
     pub fn apply(&mut self, settings: &Settings) {
         let island = settings.island_enabled;
         let (hwnd, post) = (self.hwnd, self.post.clone());
+        let quiet = settings.notifications_quiet_mode && settings.island_hotzone && settings.island_alerts;
         toggle(&mut self.notifications, island && settings.notifications_enabled, || {
-            Notifications::start(post.clone(), settings.notifications_quiet_mode)
+            Notifications::start(post.clone(), quiet)
         });
         if let Some(notifications) = &mut self.notifications {
-            notifications.set_quiet_mode(settings.notifications_quiet_mode);
+            notifications.set_quiet_mode(quiet);
         }
         toggle(&mut self.media, island && settings.media_enabled, || Media::start(post.clone()));
         toggle(&mut self.status, island && settings.status_enabled, || Status::start(hwnd, settings.status_volume, &post));

@@ -562,12 +562,12 @@ fn island(page: &mut Builder, environment: &Environment) {
     page.nested_toggle(
         RowId::NotificationsQuietMode,
         "Windows 배너 없이 아일랜드에만 받기",
-        Some("Windows 방해 금지나 앱별 배너를 꺼 두어도 알림을 아일랜드에 띄워요. 패키지 신원이 없으면 2초마다 확인해요."),
+        Some("아일랜드 알림이 켜져 있으면 앱별 Windows 배너를 숨겨요. 이 옵션을 끄거나 종료하면 원래대로 돌려요."),
     );
     page.row(
         RowId::OpenNotificationSettings,
         "Windows 알림 설정",
-        Some("전체 알림은 켜 두고 방해 금지나 앱별 '알림 배너 표시'를 꺼서 우측 하단 배너를 숨겨요."),
+        Some("앱별 알림, 소리, 알림 센터 표시 설정을 확인해요."),
         Control::Button("설정 열기"),
         true,
     );

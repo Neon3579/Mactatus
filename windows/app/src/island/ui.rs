@@ -460,9 +460,12 @@ impl NoticeHover {
             .map_or(if hovered { 1.0 } else { 0.0 }, |fade| fade.value(now))
     }
 
-    pub fn tick(&mut self, now: Instant) -> bool {
-        self.0.retain(|fade| now.duration_since(fade.start) < NoticeFade::DURATION);
+    pub fn is_active(&self) -> bool {
         !self.0.is_empty()
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        self.0.retain(|fade| now.duration_since(fade.start) < NoticeFade::DURATION);
     }
 }
 
@@ -953,9 +956,11 @@ fn notice_fade_reverses_without_jumping_and_stops() {
     assert!(dimmed > 0.0 && dimmed < half);
     hover.transition(Some(11), Some(10), back);
     assert_eq!(hover.opacity(10, true, back), dimmed);
-    assert!(hover.tick(back));
+    hover.tick(back);
+    assert!(hover.is_active());
     let end = back + NoticeFade::DURATION;
-    assert!(!hover.tick(end));
+    hover.tick(end);
+    assert!(!hover.is_active());
     assert_eq!(hover.opacity(10, true, end), 1.0);
     assert_eq!(hover.opacity(11, false, end), 0.0);
 }
