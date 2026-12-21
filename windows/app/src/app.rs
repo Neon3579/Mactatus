@@ -709,12 +709,15 @@ impl App {
         match command {
             island::Command::RefreshUsage => self.refresh(true),
             island::Command::OpenTaskManager => open_task_manager(),
-            island::Command::OpenSettings => {
+            island::Command::OpenSettings(tab) => {
                 // 보고 있던 탭에 맞는 쪽으로
-                let page = match self.island.as_ref().and_then(Island::shown_tab) {
+                let page = match tab {
                     Some(Tab::Usage) => Page::Usage,
                     Some(Tab::System) => Page::System,
-                    _ => Page::Island,
+                    Some(Tab::Notifications | Tab::Bluetooth) => Page::Notifications,
+                    Some(Tab::Clipboard) => Page::Clipboard,
+                    Some(Tab::Downloads | Tab::FileTray | Tab::Screenshots | Tab::Media) => Page::Files,
+                    None => Page::Island,
                 };
                 self.open_settings(Some(page));
             }

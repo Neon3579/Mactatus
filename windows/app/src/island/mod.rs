@@ -134,7 +134,7 @@ pub struct Options {
 pub enum Command {
     RefreshUsage,
     OpenTaskManager,
-    OpenSettings,
+    OpenSettings(Option<Tab>),
     /// 알림 카드를 눌러 닫으면서 해당 앱을 연다
     OpenNotification { id: u32, app_id: String, app_name: String },
     /// 오른쪽 클릭 메뉴(화면 좌표, 누른 목록 항목)
@@ -883,8 +883,9 @@ impl Island {
                 self.commands.push(Command::OpenTaskManager);
             }
             Target::Settings => {
+                let tab = self.shown_tab();
                 self.collapse(gfx, data, true);
-                self.commands.push(Command::OpenSettings);
+                self.commands.push(Command::OpenSettings(tab));
             }
             Target::Compact(tab) => {
                 self.expand(gfx, data, Some(tab));

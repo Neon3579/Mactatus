@@ -11,11 +11,19 @@ pub enum Page {
     Usage,
     System,
     Island,
+    Summary,
     Appearance,
+    Notifications,
+    Files,
+    Clipboard,
 }
 
 impl Page {
-    pub const ALL: [Page; 5] = [Page::General, Page::Usage, Page::System, Page::Island, Page::Appearance];
+    pub const ALL: [Page; 9] = [
+        Page::General, Page::Usage, Page::System,
+        Page::Island, Page::Summary, Page::Appearance, Page::Notifications,
+        Page::Files, Page::Clipboard,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -23,7 +31,11 @@ impl Page {
             Page::Usage => "AI 사용량",
             Page::System => "시스템 리소스",
             Page::Island => "다이나믹 아일랜드",
+            Page::Summary => "요약 화면",
             Page::Appearance => "테마 및 모양",
+            Page::Notifications => "알림",
+            Page::Files => "파일 및 미디어",
+            Page::Clipboard => "클립보드",
         }
     }
 
@@ -35,6 +47,10 @@ impl Page {
             Page::System => '\u{E7F8}',
             Page::Appearance => '\u{E790}',
             Page::Island => '\u{E7F4}',
+            Page::Summary => '\u{ECA5}',
+            Page::Notifications => '\u{EA8F}',
+            Page::Files => '\u{E8B7}',
+            Page::Clipboard => '\u{E77F}',
         }
     }
 }
@@ -106,6 +122,7 @@ pub enum Control {
     Choice(Vec<String>, usize),
     /// 누르는 단추(글자)
     Button(&'static str),
+    Color(u32),
     /// 단축키(누르면 새 단축키를 받는다)
     Hotkey(Hotkey),
     /// 바꿀 수 없는 값(버전)
@@ -354,7 +371,7 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         RowId::SystemIconStyle => settings.system_icon_enabled,
         RowId::Opacity => matches!(settings.island_theme, 1 | 2 | 5),
         RowId::IslandAlerts => island && settings.island_hotzone,
-        RowId::Preview => island && settings.island_hotzone && settings.island_alerts,
+        RowId::Preview | RowId::NotificationsQuietMode => island && settings.island_hotzone && settings.island_alerts && settings.notifications_enabled,
         RowId::Hotzone | RowId::SummaryPreset | RowId::Summary(_) | RowId::SummaryPeriod(_) | RowId::Rings | RowId::Colors
         | RowId::HoverExpand
         | RowId::HideInFullScreen
@@ -369,7 +386,7 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         | RowId::Status
         | RowId::Hotkey => island,
         RowId::RaiseSeconds => island && settings.island_on_desktop,
-        RowId::NotificationsQuietMode | RowId::OpenNotificationSettings => island && settings.notifications_enabled,
+        RowId::OpenNotificationSettings => island && settings.notifications_enabled,
         RowId::TrayKeepsCopies | RowId::TrayClearHours => island && settings.file_tray_enabled,
         RowId::ClipboardLimit => island && settings.clipboard_enabled,
         RowId::StatusVolume => island && settings.status_enabled,
@@ -387,18 +404,22 @@ pub fn page(page: Page, settings: &Settings, environment: &Environment) -> Vec<I
         Page::Usage => usage(&mut builder),
         Page::System => system(&mut builder),
         Page::Island => island(&mut builder, environment),
+        Page::Summary => summary(&mut builder),
+        Page::Notifications => notifications(&mut builder),
+        Page::Files => files(&mut builder),
+        Page::Clipboard => clipboard(&mut builder),
         Page::Appearance => {
-            builder.section("요약 미리보기 · 예시 값");
+            builder.section("미리보기 · 예시 값");
             builder.items.push(Item::IslandPreview(Box::new(settings.clone())));
-            builder.choice(RowId::Theme, "테마", Some("유리 테마는 반투명 배경을 사용해요. 고대비 모드에서는 Windows 색을 따라요."), false);
-            builder.choice(RowId::Opacity, "배경 불투명도", Some("유리 테마와 Custom에 적용해요. 글자가 잘 보이도록 필요하면 불투명도를 높여요."), false);
+            builder.section("스타일");
+            builder.choice(RowId::Theme, "테마", Some("고대비 모드에서는 Windows 색을 사용해요."), false);
+            builder.choice(RowId::Opacity, "배경 불투명도", Some("유리 테마와 Custom에서 조절할 수 있어요."), false);
+            builder.section("색상");
             let background = format!("#{:06X} · 색을 고르면 Custom으로 바뀌어요.", settings.island_background);
             let accent = format!("#{:06X} · 선택 표시와 강조선에 사용해요.", settings.island_accent);
-            builder.row(RowId::Background, "배경색", Some(&background), Control::Button("색 선택"), false);
-            builder.row(RowId::Accent, "강조색", Some(&accent), Control::Button("색 선택"), false);
+            builder.row(RowId::Background, "배경색", Some(&background), Control::Color(settings.island_background as u32), false);
+            builder.row(RowId::Accent, "강조색", Some(&accent), Control::Color(settings.island_accent as u32), false);
             builder.row(RowId::ResetTheme, "테마 기본값", None, Control::Button("초기화"), false);
-            builder.section("클립보드");
-            builder.toggle(RowId::ClipboardGrid, "카드로 보기", Some("끄면 목록으로 보여줘요."));
         }
     }
     items
@@ -445,15 +466,15 @@ fn general(page: &mut Builder, environment: &Environment) {
     page.section("시작");
     page.row(
         RowId::Autostart,
-        "Windows를 시작할 때 실행",
-        Some("로그인하면 다이나믹 아일랜드와 알림 영역 아이콘이 바로 나타나요."),
+        "Windows 로그인 시 실행",
+        Some("Mactatus를 자동으로 시작해요."),
         Control::Toggle(environment.autostart),
         false,
     );
     if environment.autostart_failed {
         page.items.push(Item::Notice("시작 프로그램에 등록하지 못했어요.".to_owned()));
     } else if environment.autostart && environment.autostart_blocked {
-        page.items.push(Item::Notice("작업 관리자나 설정 → 앱 → 시작 프로그램에서 꺼져 있어서 Windows를 시작할 때 실행되지 않아요.".to_owned()));
+        page.items.push(Item::Notice("작업 관리자나 설정 → 앱 → 시작 프로그램에서 꺼져 있어서 Windows 로그인 시 실행되지 않아요.".to_owned()));
         page.row(RowId::OpenStartupApps, "시작 프로그램 설정", None, Control::Button("열기"), true);
     } else if environment.autostart && environment.autostart_elsewhere {
         page.items.push(Item::Notice("다른 위치의 Mactatus가 등록돼 있어요. 껐다가 다시 켜면 이 Mactatus로 바뀌어요.".to_owned()));
@@ -462,10 +483,9 @@ fn general(page: &mut Builder, environment: &Environment) {
     page.section("개인정보");
     page.row(
         RowId::Privacy,
-        "이 PC에서만 동작해요",
+        "데이터 저장 및 전송",
         Some(
-            "설정은 %APPDATA%\\Mactatus에만 저장해요. 사용량 조회 토큰은 메모리에서만 쓰고, 각 서비스의 공식 주소로만 보내요. \
-             알림·클립보드 내용과 사용 기록을 밖으로 보내지 않아요.",
+            "설정은 %APPDATA%\\Mactatus에 저장해요.\n사용량 조회 토큰은 메모리에만 보관하고 각 서비스의 공식 주소로만 보내요.\n알림, 클립보드 내용, 사용 기록은 외부로 보내지 않아요.",
         ),
         Control::None,
         false,
@@ -483,8 +503,8 @@ fn usage(page: &mut Builder) {
     page.toggle(RowId::Gemini, "Antigravity", Some("모델별 할당량을 보여줘요. Gemini CLI에 로그인돼 있으면 그 한도를 먼저 읽어요."));
 
     page.section("조회");
-    page.choice(RowId::RefreshMinutes, "새로 고침 주기", None, false);
-    page.toggle(RowId::UsageIcon, "알림 영역에 AI 사용량 아이콘 보이기", Some("끄면 다이나믹 아일랜드에서만 볼 수 있어요."));
+    page.choice(RowId::RefreshMinutes, "새로 고침 간격", None, false);
+    page.toggle(RowId::UsageIcon, "알림 영역에 사용량 아이콘 표시", Some("끄면 다이나믹 아일랜드에서만 볼 수 있어요."));
     page.choice(RowId::UsageIconStyle, "아이콘 모양", Some("가장 많이 쓴 한도를 보여줘요."), true);
 
     page.section("알림");
@@ -495,7 +515,7 @@ fn usage(page: &mut Builder) {
     );
     page.choice(RowId::WarnPercent, "주의", None, true);
     page.choice(RowId::CriticalPercent, "위험", None, true);
-    page.nested_toggle(RowId::ResetAlerts, "한도가 리셋되면 알림", None);
+    page.nested_toggle(RowId::ResetAlerts, "한도 초기화 알림", None);
 
     page.section("Claude Code");
     page.toggle(
@@ -507,7 +527,7 @@ fn usage(page: &mut Builder) {
 
 fn system(page: &mut Builder) {
     page.section("알림 영역");
-    page.toggle(RowId::SystemIcon, "알림 영역에 시스템 리소스 아이콘 보이기", Some("누르면 다이나믹 아일랜드의 시스템 탭이 열려요."));
+    page.toggle(RowId::SystemIcon, "시스템 리소스 아이콘 표시", Some("누르면 다이나믹 아일랜드의 시스템 탭이 열려요."));
     page.choice(RowId::SystemIconStyle, "표시 방식", None, true);
 
     page.section("시스템 탭");
@@ -518,29 +538,32 @@ fn system(page: &mut Builder) {
 }
 
 fn island(page: &mut Builder, environment: &Environment) {
-    page.section("아일랜드");
+    page.section("표시");
     page.toggle(RowId::Island, "다이나믹 아일랜드 보이기", Some("주 모니터 위쪽 가운데에 시스템 지표와 AI 사용량 등을 모아 보여줘요."));
-    page.toggle(RowId::Hotzone, "화면 위쪽에서 휠로 요약 보기", Some("상단 중앙에서 휠을 내리면 요약이 떠요. 클릭하면 펼치고 휠을 올리면 닫아요. 끄면 자동 알림도 꺼져요."));
-    page.toggle(RowId::IslandAlerts, "알림이 오면 자동으로 표시", None);
-    page.toggle(RowId::Preview, "Windows 알림 내용 미리보기", Some("끄면 알림을 보낸 앱 이름만 보여줘요."));
-    page.toggle(RowId::HoverExpand, "마우스를 올리면 펼치기", Some("휠로 불러온 요약은 항상 클릭해야 펼쳐져요."));
     page.toggle(RowId::HideInFullScreen, "전체 화면 앱에서는 숨기기", Some("게임·동영상·발표 화면을 가리지 않아요."));
-    page.toggle(RowId::OnDesktop, "바탕화면 높이에 두기", Some("다른 창에 가려져요. 끄면 늘 다른 창 위에 있어요."));
+    page.toggle(RowId::OnDesktop, "바탕화면에 두기", Some("끄면 항상 다른 창 위에 표시해요."));
+    page.choice(RowId::RaiseSeconds, "다른 창 뒤로 돌아가기", Some("마지막으로 사용한 시점부터 계산해요."), true);
+
+    page.section("마우스와 키보드");
+    page.toggle(RowId::Hotzone, "상단 휠 호출", Some("화면 위쪽 중앙에서 휠을 내리면 요약이 열리고 올리면 닫혀요. 끄면 자동 알림도 꺼져요."));
+    page.toggle(RowId::HoverExpand, "마우스를 올리면 펼치기", Some("휠로 불러온 요약은 항상 클릭해야 펼쳐져요."));
     let hotkey = page.settings.island_hotkey;
     page.row(
         RowId::Hotkey,
         "단축키",
-        Some("한 번 누르면 바로 펼치고 다시 누르면 접어요. 바꾸려면 누른 뒤 새 단축키를 눌러요."),
+        Some("아일랜드를 펼치거나 접어요. 선택 후 새 키 조합을 입력하세요."),
         Control::Hotkey(hotkey),
-        true,
+        false,
     );
     if environment.hotkey_failed && page.settings.island_enabled {
         page.items.push(Item::Notice("다른 앱이 이 단축키를 쓰고 있어서 등록하지 못했어요. 다른 단축키를 골라 주세요.".to_owned()));
     }
-    page.choice(RowId::RaiseSeconds, "다시 바탕화면 높이로", Some("올린 뒤 마지막으로 쓴 때부터 이 시간이 지나면 다시 다른 창 뒤로 가요."), true);
+}
 
-    page.section("요약 화면 · 예시 값");
+fn summary(page: &mut Builder) {
+    page.section("미리보기 · 예시 값");
     page.items.push(Item::IslandPreview(Box::new(page.settings.clone())));
+    page.section("표시 항목");
     page.choice(RowId::SummaryPreset, "프리셋", Some("아래 항목을 바꾸면 조합을 직접 만들 수 있어요."), false);
     for (slot, name) in ["첫 번째 항목", "두 번째 항목", "세 번째 항목", "네 번째 항목"].into_iter().enumerate() {
         page.choice(RowId::Summary(slot), name, None, false);
@@ -551,18 +574,31 @@ fn island(page: &mut Builder, environment: &Environment) {
             page.choice(RowId::SummaryPeriod(provider), title, None, true);
         }
     }
+    page.section("표시 방식");
     page.toggle(RowId::Colors, "사용률에 따라 색상 변경", None);
     page.toggle(RowId::Rings, "원형 게이지 표시", None);
-    page.section("기능");
+}
+
+fn notifications(page: &mut Builder) {
+    page.section("아일랜드 알림");
+    let hint = if page.settings.island_hotzone {
+        "Windows 알림은 5초 뒤 닫혀요. 밀어서 닫거나 클릭해 앱을 열 수 있어요."
+    } else {
+        "다이나믹 아일랜드에서 상단 휠 호출을 켜야 사용할 수 있어요."
+    };
+    page.toggle(RowId::IslandAlerts, "알림 자동 표시", Some(hint));
+
+    page.section("Windows 알림");
     page.toggle(
         RowId::Notifications,
-        "Windows 알림",
-        Some("다른 앱의 알림을 아일랜드에 잠깐 보여주고 알림 탭에 모아요. 알림 내용은 메모리에만 두고 저장하지 않아요."),
+        "다른 앱의 알림 받기",
+        Some("알림 탭에 모아 보여주고, 내용은 메모리에만 보관해요."),
     );
+    page.nested_toggle(RowId::Preview, "알림 내용 미리보기", Some("끄면 앱 이름만 표시해요."));
     page.nested_toggle(
         RowId::NotificationsQuietMode,
-        "Windows 배너 없이 아일랜드에만 받기",
-        Some("아일랜드 알림이 켜져 있으면 앱별 Windows 배너를 숨겨요. 이 옵션을 끄거나 종료하면 원래대로 돌려요."),
+        "Windows 배너 숨기기",
+        Some("아일랜드에만 표시해요. 옵션을 끄거나 앱을 종료하면 원래 설정으로 돌아가요."),
     );
     page.row(
         RowId::OpenNotificationSettings,
@@ -571,12 +607,29 @@ fn island(page: &mut Builder, environment: &Environment) {
         Control::Button("설정 열기"),
         true,
     );
-    page.toggle(RowId::Media, "음악", Some("재생 중인 곡과 재생 단추(Windows 미디어 컨트롤이 나오는 앱)."));
-    page.toggle(RowId::Downloads, "다운로드", Some("다운로드 폴더에서 받는 중인 파일과 완료 알림, 최근 받은 파일."));
-    page.toggle(RowId::FileTray, "파일 트레이", Some("아일랜드로 파일을 끌어다 잠시 담아 두고, 필요할 때 다른 곳으로 끌어 놓아요."));
+    page.section("상태 및 기기");
+    page.toggle(
+        RowId::Bluetooth,
+        "블루투스",
+        Some("지원 기기의 연결 상태와 배터리 잔량을 표시해요."),
+    );
+    page.toggle(RowId::Status, "상태 알림", Some("충전 연결·해제(노트북), 에너지 절약, Caps Lock을 잠깐 보여줘요."));
+    page.nested_toggle(RowId::StatusVolume, "볼륨이 바뀔 때도 보여주기", Some("Windows 볼륨 표시와 함께 나타나요."));
+}
+
+fn files(page: &mut Builder) {
+    page.section("미디어 및 파일");
+    page.toggle(RowId::Media, "음악", Some("Windows 미디어 컨트롤을 지원하는 앱의 음악을 제어해요."));
+    page.toggle(RowId::Downloads, "다운로드", Some("진행 중인 다운로드와 최근 파일을 표시하고 완료되면 알려줘요."));
+    page.toggle(RowId::Screenshots, "스크린샷", Some("스크린샷을 찍으면 미리보기를 잠깐 보여주고 최근 스크린샷을 모아 둬요."));
+    page.section("파일 트레이");
+    page.toggle(RowId::FileTray, "파일 트레이 사용", Some("아일랜드로 파일을 끌어다 잠시 담아 두고, 필요할 때 다른 곳으로 끌어 놓아요."));
     page.nested_toggle(RowId::TrayKeepsCopies, "원본 대신 복사본 담기", Some("원본을 옮기거나 지워도 트레이의 파일은 남아요."));
     page.choice(RowId::TrayClearHours, "자동으로 비우기", Some("담은 지 이 시간이 지나면 트레이에서 빼요(원본은 그대로)."), true);
-    page.toggle(RowId::Screenshots, "스크린샷", Some("스크린샷을 찍으면 미리보기를 잠깐 보여주고 최근 스크린샷을 모아 둬요."));
+}
+
+fn clipboard(page: &mut Builder) {
+    page.section("기록");
     page.toggle(
         RowId::Clipboard,
         "클립보드 기록",
@@ -584,13 +637,8 @@ fn island(page: &mut Builder, environment: &Environment) {
     );
     page.choice(RowId::ClipboardLimit, "기록 개수", Some("고정한 항목은 세지 않아요."), true);
     page.row(RowId::ClearClipboard, "클립보드 기록 지우기", Some("고정한 항목까지 이 PC에서 지워요."), Control::Button("모두 지우기"), true);
-    page.toggle(
-        RowId::Bluetooth,
-        "블루투스",
-        Some("기기가 연결되거나 끊기면 알려주고, 연결된 기기와 배터리를 보여줘요(이어폰 같은 기본 블루투스 기기만 나와요)."),
-    );
-    page.toggle(RowId::Status, "상태 알림", Some("충전 연결·해제(노트북), 에너지 절약, Caps Lock을 잠깐 보여줘요."));
-    page.nested_toggle(RowId::StatusVolume, "볼륨이 바뀔 때도 보여주기", Some("Windows도 볼륨 창을 띄워서 기본은 꺼져 있어요."));
+    page.section("표시 방식");
+    page.toggle(RowId::ClipboardGrid, "카드로 보기", Some("끄면 목록으로 표시해요."));
 }
 
 #[cfg(test)]
@@ -713,9 +761,9 @@ mod tests {
         let settings = Settings { island_enabled: false, alerts_enabled: false, ..Settings::default() };
         let items = page(Page::Island, &settings, &Environment::default());
         assert!(find(&items, RowId::Island).enabled, "아일랜드 켜기는 늘 바꿀 수 있음");
-        assert!(!find(&items, RowId::Media).enabled);
+        assert!(!find(&page(Page::Files, &settings, &Environment::default()), RowId::Media).enabled);
         assert!(!find(&items, RowId::Hotkey).enabled);
-        assert!(find(&items, RowId::ClearClipboard).enabled, "기록 지우기는 꺼도 할 수 있음");
+        assert!(find(&page(Page::Clipboard, &settings, &Environment::default()), RowId::ClearClipboard).enabled, "기록 지우기는 꺼도 할 수 있음");
         let usage = page(Page::Usage, &settings, &Environment::default());
         assert!(!find(&usage, RowId::WarnPercent).enabled);
         assert!(find(&usage, RowId::WarnPercent).nested);

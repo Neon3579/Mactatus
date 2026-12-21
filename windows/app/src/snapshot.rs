@@ -198,7 +198,7 @@ fn save_island(
     ok
 }
 
-/// 설정 창의 네 쪽(라이트·다크, 쪽 전체).
+/// 설정 창의 모든 쪽(라이트·다크, 쪽 전체).
 fn save_settings(gfx: &Gfx, folder: &Path, settings: &Settings) -> bool {
     use mactatus_core::settings_ui::{self, Environment, Page};
     let environment = Environment { version: env!("CARGO_PKG_VERSION").to_owned(), ..Environment::default() };
@@ -210,6 +210,10 @@ fn save_settings(gfx: &Gfx, folder: &Path, settings: &Settings) -> bool {
             Page::System => "system",
             Page::Island => "island",
             Page::Appearance => "appearance",
+            Page::Notifications => "notifications",
+            Page::Summary => "summary",
+            Page::Files => "files",
+            Page::Clipboard => "clipboard",
         };
         for (theme, dark) in [("light", false), ("dark", true)] {
             let items = settings_ui::page(page, settings, &environment);

@@ -38,28 +38,23 @@ const CLASS_NAME: PCWSTR = w!("Mactatus.Settings");
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 // 크기(DIP)
-const DEFAULT_SIZE: (f32, f32) = (840.0, 640.0);
+const DEFAULT_SIZE: (f32, f32) = (884.0, 666.0);
 const MIN_SIZE: (f32, f32) = (620.0, 420.0);
-const NAV_WIDTH: f32 = 236.0;
-const NAV_ITEM_HEIGHT: f32 = 38.0;
-const NAV_TOP: f32 = 12.0;
-const CONTENT_LEFT: f32 = NAV_WIDTH + 12.0;
-const CONTENT_RIGHT: f32 = 32.0;
+const NAV_WIDTH: f32 = 212.0;
+const HEADER: f32 = 68.0;
 const CONTENT_MAX: f32 = 780.0;
-const TITLE_TOP: f32 = 8.0;
-const TITLE_HEIGHT: f32 = 44.0;
-const CARD_PADDING: f32 = 16.0;
+const CARD_PADDING: f32 = 18.0;
 const CARD_GAP: f32 = 4.0;
-const NESTED_INSET: f32 = 28.0;
+const NESTED_INSET: f32 = 18.0;
 const CONTROL_HEIGHT: f32 = 32.0;
 const SWITCH: (f32, f32) = (40.0, 20.0);
 const WHEEL_STEP: f32 = 48.0;
 const SCROLLBAR_ZONE: f32 = 14.0;
 
-const TITLE_FONT: Font = Font::display(28.0, Weight::Semibold);
-const SECTION_FONT: Font = Font::semibold(14.0);
+const TITLE_FONT: Font = Font::display(24.0, Weight::Semibold);
+const SECTION_FONT: Font = Font::semibold(13.0);
 const BODY: Font = Font::text(14.0);
-const CAPTION: Font = Font::text(12.0);
+const CAPTION: Font = Font::text(12.5);
 
 const CHEVRON_DOWN: char = '\u{E70D}';
 const WARNING: char = '\u{E7BA}';
@@ -168,12 +163,12 @@ impl Palette {
             Palette {
                 dark,
                 high_contrast: false,
-                background: Color::hex(0x202020),
+                background: Color::hex(0x212226),
                 nav_hover: white.alpha(0.0605),
                 nav_selected: white.alpha(0.0605),
                 nav_selected_text: white,
-                card: Color::hex(0x2B2B2B),
-                card_hover: Color::hex(0x323232),
+                card: Color::hex(0x2B2D32),
+                card_hover: Color::hex(0x33363D),
                 card_stroke: Color::BLACK.alpha(0.1),
                 text: white,
                 text_secondary: white.alpha(0.786),
@@ -192,11 +187,11 @@ impl Palette {
             Palette {
                 dark,
                 high_contrast: false,
-                background: Color::hex(0xF3F3F3),
+                background: Color::hex(0xF5F6F8),
                 nav_hover: black.alpha(0.0373),
                 nav_selected: black.alpha(0.0373),
                 nav_selected_text: black.alpha(0.8956),
-                card: Color::hex(0xFBFBFB),
+                card: Color::hex(0xFFFFFF),
                 card_hover: Color::hex(0xF6F6F6),
                 card_stroke: black.alpha(0.0578),
                 text: black.alpha(0.8956),
@@ -241,6 +236,9 @@ struct Placed {
     rect: Rect,
     control: Rect,
     text_width: f32,
+    title_height: f32,
+    text_height: f32,
+    stacked: bool,
 }
 
 pub struct SettingsWindow {
@@ -504,47 +502,58 @@ impl SettingsWindow {
     // 배치
 
     fn content_width(&self) -> f32 {
-        (self.width - CONTENT_LEFT - CONTENT_RIGHT).clamp(240.0, CONTENT_MAX)
+        let margin = if self.width < 740.0 { 18.0 } else { 32.0 };
+        (self.width - NAV_WIDTH - 2.0 * margin).clamp(240.0, CONTENT_MAX)
+    }
+
+    fn content_left(&self) -> f32 {
+        NAV_WIDTH + ((self.width - NAV_WIDTH - self.content_width()) / 2.0).floor()
     }
 
     fn layout(&mut self, gfx: &Gfx) {
-        let left = CONTENT_LEFT;
+        let left = self.content_left();
         let width = self.content_width();
-        let mut y = TITLE_TOP + TITLE_HEIGHT;
+        let mut y = HEADER;
         let mut placed = Vec::with_capacity(self.items.len());
         for (index, item) in self.items.iter().enumerate() {
             let mut place = Placed::default();
             match item {
                 Item::IslandPreview(_) => {
-                    place.rect = Rect::new(left, y, width, 64.0);
-                    y += 64.0 + CARD_GAP;
+                    place.rect = Rect::new(left, y, width, 82.0);
+                    y += 82.0 + CARD_GAP;
                 }
                 Item::Section(_) => {
-                    y += if index == 0 { 8.0 } else { 22.0 };
+                    y += if index == 0 { 4.0 } else { 20.0 };
                     let height = gfx.line_height(SECTION_FONT);
                     place.rect = Rect::new(left + 2.0, y, width - 2.0, height);
                     y += height + 8.0;
                 }
                 Item::Row(row) => {
                     let inset = if row.nested { NESTED_INSET } else { 0.0 };
-                    let card_width = width - inset;
+
                     let control_width = self.control_width(gfx, row);
-                    let text_width = (card_width - CARD_PADDING * 2.0 - if control_width > 0.0 { control_width + 24.0 } else { 0.0 }).max(80.0);
-                    let mut text_height = gfx.line_height(BODY);
+                    let inner = width - inset - CARD_PADDING * 2.0;
+                    let remaining = inner - if control_width > 0.0 { control_width + 16.0 } else { 0.0 };
+                    place.stacked = remaining < 136.0;
+                    let text_width = if place.stacked { inner } else { remaining };
+                    place.title_height = gfx.paragraph_height(&row.title, BODY, text_width);
+                    let mut text_height = place.title_height;
                     if let Some(description) = &row.description {
-                        text_height += 2.0 + gfx.paragraph_height(description, CAPTION, text_width);
+                        text_height += 3.0 + gfx.paragraph_height(description, CAPTION, text_width);
                     }
-                    let height = (text_height + 26.0).max(if row.description.is_some() { 68.0 } else { 52.0 });
-                    place.rect = Rect::new(left + inset, y, card_width, height);
+                    place.text_height = text_height;
+                    let height = (text_height + 24.0).max(52.0) + if place.stacked { CONTROL_HEIGHT + 10.0 } else { 0.0 };
+                    place.rect = Rect::new(left, y, width, height);
                     let control_height = if matches!(row.control, Control::Toggle(_)) { SWITCH.1 } else { CONTROL_HEIGHT };
                     place.control = Rect::new(
                         place.rect.right() - CARD_PADDING - control_width,
-                        place.rect.center_y() - control_height / 2.0,
+                        if place.stacked { place.rect.bottom() - control_height - 12.0 } else { place.rect.center_y() - control_height / 2.0 },
                         control_width,
                         control_height,
                     );
                     place.text_width = text_width;
-                    y += height + CARD_GAP;
+                    y += height;
+                    if !matches!(self.items.get(index + 1), Some(Item::Row(_))) { y += CARD_GAP; }
                 }
                 Item::Notice(text) => {
                     let text_width = width - 32.0 - 4.0;
@@ -574,8 +583,9 @@ impl SettingsWindow {
             }
             Control::Choice(options, _) => {
                 let widest = options.iter().map(|option| gfx.measure(option, BODY).0).fold(0.0, f32::max);
-                (widest.ceil() + 12.0 + 40.0).max(120.0)
+                (widest.ceil() + 52.0).max(148.0)
             }
+            Control::Color(_) => 96.0,
             Control::Button(label) => (gfx.measure(label, BODY).0.ceil() + 40.0).max(96.0),
             Control::Hotkey(hotkey) => {
                 let text = gfx.measure(&hotkey_label(*hotkey), BODY).0.max(gfx.measure("새 단축키를 눌러요", BODY).0);
@@ -590,13 +600,16 @@ impl SettingsWindow {
         (self.content_height - self.height).max(0.0)
     }
 
-    fn nav_rect(index: usize) -> Rect {
-        Rect::new(8.0, NAV_TOP + index as f32 * (NAV_ITEM_HEIGHT + 4.0), NAV_WIDTH - 16.0, NAV_ITEM_HEIGHT)
+    fn nav_rect(&self, index: usize) -> Rect {
+        let top = if self.height >= 470.0 { HEADER } else { 10.0 };
+        let step = ((self.height - top - 44.0) / Page::ALL.len() as f32).floor().clamp(30.0, 42.0);
+        let gap = if index >= 7 { 32.0 } else if index >= 3 { 16.0 } else { 0.0 };
+        Rect::new(12.0, top + index as f32 * step + gap, NAV_WIDTH - 24.0, step - 3.0)
     }
 
     /// 눌러서 바꿀 수 있는 항목인지.
     fn interactive(&self, index: usize) -> bool {
-        matches!(self.items.get(index), Some(Item::Row(row)) if row.enabled && matches!(row.control, Control::Toggle(_) | Control::Choice(..) | Control::Button(_) | Control::Hotkey(_)))
+        matches!(self.items.get(index), Some(Item::Row(row)) if row.enabled && matches!(row.control, Control::Toggle(_) | Control::Choice(..) | Control::Button(_) | Control::Color(_) | Control::Hotkey(_)))
     }
 
     /// 마우스가 닿는 곳: 켬·끔은 카드 전체, 나머지는 컨트롤만.
@@ -614,21 +627,22 @@ impl SettingsWindow {
         if max <= 0.0 {
             return None;
         }
-        let track = Rect::new(self.width - SCROLLBAR_ZONE, 4.0, SCROLLBAR_ZONE, self.height - 8.0);
-        let length = (track.h * self.height / self.content_height).max(32.0);
+        let track = Rect::new(self.width - SCROLLBAR_ZONE, HEADER, SCROLLBAR_ZONE, self.height - HEADER - 4.0);
+        let length = (track.h * (self.height - HEADER) / (self.content_height - HEADER)).max(32.0);
         let top = track.y + (track.h - length) * (self.scroll / max);
         Some((track, Rect::new(self.width - 8.0, top, 4.0, length)))
     }
 
     fn hit(&self, x: f32, y: f32) -> Option<Target> {
         if x < NAV_WIDTH {
-            return (0..Page::ALL.len()).find(|index| Self::nav_rect(*index).contains(x, y)).map(Target::Nav);
+            return (0..Page::ALL.len()).find(|index| self.nav_rect(*index).contains(x, y)).map(Target::Nav);
         }
         if let Some((track, _)) = self.scrollbar()
             && track.contains(x, y)
         {
             return Some(Target::Scrollbar);
         }
+        if y < HEADER { return None; }
         let content_y = y + self.scroll;
         (0..self.items.len()).find(|index| self.interactive(*index) && self.hit_rect(*index).is_some_and(|rect| rect.contains(x, content_y))).map(Target::Row)
     }
@@ -641,7 +655,7 @@ impl SettingsWindow {
     fn ensure_visible(&mut self, target: Target) {
         let Target::Row(index) = target else { return };
         let Some(place) = self.placed.get(index) else { return };
-        let (top, bottom) = (place.rect.y - 8.0, place.rect.bottom() + 8.0);
+        let (top, bottom) = (place.rect.y - HEADER - 8.0, place.rect.bottom() + 8.0);
         if top < self.scroll {
             self.scroll = top.max(0.0);
         } else if bottom > self.scroll + self.height {
@@ -862,8 +876,8 @@ impl SettingsWindow {
                     response.modal = self.activate(gfx, source, target);
                 }
             }
-            _ if key == VK_PRIOR.0 => self.scroll_to(self.scroll - self.height * 0.9),
-            _ if key == VK_NEXT.0 => self.scroll_to(self.scroll + self.height * 0.9),
+            _ if key == VK_PRIOR.0 => self.scroll_to(self.scroll - (self.height - HEADER) * 0.9),
+            _ if key == VK_NEXT.0 => self.scroll_to(self.scroll + (self.height - HEADER) * 0.9),
             _ if key == VK_HOME.0 => self.scroll_to(0.0),
             _ if key == VK_END.0 => self.scroll_to(self.max_scroll()),
             _ if key == VK_ESCAPE.0 => response.close = true,
@@ -908,7 +922,7 @@ impl SettingsWindow {
                         }
                         Some(Modal::Menu { row: row.id, x: point.x, y: point.y, options: options.clone(), selected: *selected })
                     }
-                    Control::Button(_) if matches!(row.id, RowId::Background | RowId::Accent) => Some(Modal::ColorPicker(row.id)),
+                    Control::Color(_) => Some(Modal::ColorPicker(row.id)),
                     Control::Button(_) if row.id == RowId::ClearClipboard => Some(Modal::Confirm(row.id)),
                     Control::Button(_) => {
                         self.requests.push(Request::Button(row.id));
@@ -994,14 +1008,17 @@ impl SettingsWindow {
         canvas.fill_rect(Rect::new(0.0, 0.0, self.width, self.height), palette.background);
         self.draw_navigation(canvas);
 
-        canvas.push_clip(Rect::new(NAV_WIDTH, 0.0, self.width - NAV_WIDTH, self.height));
         let scroll = self.scroll;
-        let title = Rect::new(CONTENT_LEFT, TITLE_TOP - scroll, self.content_width(), TITLE_HEIGHT);
+        let title = Rect::new(self.content_left(), 2.0, self.content_width(), HEADER - 2.0);
         canvas.text(Page::ALL[self.page].title(), title, TITLE_FONT, palette.text, Align::Start);
+        if scroll > 0.0 {
+            canvas.fill_rect(Rect::new(title.x, HEADER - 1.0, title.w, 1.0), palette.control_stroke);
+        }
+        canvas.push_clip(Rect::new(NAV_WIDTH, HEADER, self.width - NAV_WIDTH, self.height - HEADER));
         for (index, item) in self.items.iter().enumerate() {
             let Some(place) = self.placed.get(index) else { continue };
             let rect = Rect::new(place.rect.x, place.rect.y - scroll, place.rect.w, place.rect.h);
-            if rect.bottom() < 0.0 || rect.y > self.height {
+            if rect.bottom() < HEADER || rect.y > self.height {
                 continue;
             }
             match item {
@@ -1018,7 +1035,7 @@ impl SettingsWindow {
                     canvas.stroke_rounded(rect, 8.0, palette.card_stroke, 1.0);
                 }
                 Item::Section(title) => {
-                    canvas.text(title, rect, SECTION_FONT, palette.text, Align::Start);
+                    canvas.text(title, rect, SECTION_FONT, palette.text_secondary, Align::Start);
                 }
                 Item::Row(row) => self.draw_row(canvas, index, row, place, rect),
                 Item::Notice(text) => {
@@ -1041,8 +1058,22 @@ impl SettingsWindow {
 
     fn draw_navigation(&self, canvas: &Canvas) {
         let palette = &self.palette;
+        if !palette.high_contrast {
+            let sidebar = if palette.dark { Color::hex(0x1A1B1E) } else { Color::hex(0xEBEDF1) };
+            canvas.fill_rect(Rect::new(0.0, 0.0, NAV_WIDTH, self.height), sidebar);
+        }
+        canvas.fill_rect(Rect::new(NAV_WIDTH - 1.0, 0.0, 1.0, self.height), palette.control_stroke);
+        if self.height >= 470.0 {
+            let mark = Rect::new(25.0, 26.0, 28.0, 16.0);
+            canvas.fill_rounded(mark, 8.0, palette.accent);
+            canvas.fill_rounded(Rect::new(41.0, 31.0, 6.0, 6.0), 3.0, palette.on_accent);
+            canvas.text("Mactatus", Rect::new(63.0, 0.0, 136.0, HEADER), Font::display(18.0, Weight::Semibold), palette.text, Align::Start);
+        }
         for (index, page) in Page::ALL.iter().enumerate() {
-            let rect = Self::nav_rect(index);
+            let rect = self.nav_rect(index);
+            if matches!(index, 3 | 7) {
+                canvas.fill_rect(Rect::new(24.0, rect.y - 10.0, NAV_WIDTH - 48.0, 1.0), palette.control_stroke);
+            }
             let selected = index == self.page;
             let hovered = self.hover == Some(Target::Nav(index));
             let mut text = palette.text;
@@ -1055,15 +1086,16 @@ impl SettingsWindow {
                 }
             } else {
                 if selected || hovered {
-                    let fill = if selected && hovered { palette.nav_hover.alpha(0.7) } else { palette.nav_selected };
-                    canvas.fill_rounded(rect, 4.0, fill);
+                    let fill = if selected { palette.accent.alpha(if palette.dark { 0.14 } else { 0.10 }) } else { palette.nav_hover };
+                    canvas.fill_rounded(rect, 8.0, fill);
                 }
                 if selected {
                     canvas.fill_rounded(Rect::new(rect.x, rect.center_y() - 8.0, 3.0, 16.0), 1.5, palette.accent);
                 }
             }
-            canvas.glyph(page.glyph(), Rect::new(rect.x + 12.0, rect.y, 24.0, rect.h), 16.0, text);
-            canvas.text(page.title(), Rect::new(rect.x + 46.0, rect.y, rect.w - 54.0, rect.h), BODY, text, Align::Start);
+            let icon = if selected && !palette.high_contrast { palette.accent } else { text };
+            canvas.glyph(page.glyph(), Rect::new(rect.x + 10.0, rect.y, 24.0, rect.h), 16.0, icon);
+            canvas.text(page.title(), Rect::new(rect.x + 42.0, rect.y, rect.w - 48.0, rect.h), if selected { Font::semibold(14.0) } else { BODY }, text, Align::Start);
             if self.focus_visible && self.focus == Some(Target::Nav(index)) {
                 canvas.stroke_rounded(rect.inset(-2.0, -2.0), 6.0, palette.focus, 2.0);
             }
@@ -1075,23 +1107,27 @@ impl SettingsWindow {
         let hovered = self.hover == Some(Target::Row(index));
         let whole_card = matches!(row.control, Control::Toggle(_)) && row.enabled;
         let card = if hovered && whole_card { palette.card_hover } else { palette.card };
-        canvas.fill_rounded(rect, 4.0, card);
-        canvas.stroke_rounded(rect, 4.0, palette.card_stroke, 1.0);
-
-        let opacity = if row.enabled { 1.0 } else { 0.42 };
-        canvas.set_opacity(opacity);
-        let title_height = canvas.gfx.line_height(BODY);
-        let text_block = title_height + row.description.as_ref().map_or(0.0, |text| 2.0 + canvas.gfx.paragraph_height(text, CAPTION, place.text_width));
-        let top = rect.center_y() - text_block / 2.0;
-        canvas.text(&row.title, Rect::new(rect.x + CARD_PADDING, top, place.text_width, title_height), BODY, palette.text, Align::Start);
+        // 같은 묶음 안에서는 바깥 모서리만 둥글게 하고 행 사이에는 한 줄만 그린다.
+        let joined_top = index > 0 && matches!(self.items[index - 1], Item::Row(_));
+        let joined_bottom = matches!(self.items.get(index + 1), Some(Item::Row(_)));
+        let above = if joined_top { 10.0 } else { 0.0 };
+        let below = if joined_bottom { 10.0 } else { 0.0 };
+        let group = Rect::new(rect.x, rect.y - above, rect.w, rect.h + above + below);
+        canvas.push_clip(Rect::new(rect.x - 1.0, rect.y - if joined_top { 0.0 } else { 1.0 }, rect.w + 2.0, rect.h + 2.0));
+        canvas.fill_rounded(group, 10.0, card);
+        canvas.stroke_rounded(group, 10.0, palette.card_stroke, 1.0);
+        canvas.pop_clip();
+        let inset = if row.nested { NESTED_INSET } else { 0.0 };
+        let left = rect.x + CARD_PADDING + inset;
+        if joined_top {
+            canvas.fill_rect(Rect::new(left, rect.y, rect.right() - CARD_PADDING - left, 1.0), palette.control_stroke);
+        }
+        canvas.set_opacity(if row.enabled { 1.0 } else { 0.5 });
+        let top = if place.stacked { rect.y + 12.0 } else { (rect.center_y() - place.text_height / 2.0).round() };
+        canvas.paragraph(&row.title, Rect::new(left, top, place.text_width, place.title_height), BODY, palette.text, Align::Start);
         if let Some(description) = &row.description {
-            canvas.paragraph(
-                description,
-                Rect::new(rect.x + CARD_PADDING, top + title_height + 2.0, place.text_width, rect.h),
-                CAPTION,
-                palette.text_secondary,
-                Align::Start,
-            );
+            let subtitle = Rect::new(left, top + place.title_height + 3.0, place.text_width, place.text_height - place.title_height - 3.0);
+            canvas.paragraph(description, subtitle, CAPTION, palette.text_secondary, Align::Start);
         }
         let control = Rect::new(place.control.x, place.control.y - self.scroll, place.control.w, place.control.h);
         let control_hovered = hovered && !whole_card;
@@ -1102,6 +1138,13 @@ impl SettingsWindow {
                 let label = options.get(*selected).map_or("", String::as_str);
                 canvas.text(label, Rect::new(control.x + 12.0, control.y, control.w - 44.0, control.h), BODY, palette.control_text, Align::Start);
                 canvas.glyph(CHEVRON_DOWN, Rect::new(control.right() - 34.0, control.y, 24.0, control.h), 10.0, palette.text_secondary);
+            }
+            Control::Color(rgb) => {
+                self.draw_box(canvas, control, control_hovered, false);
+                let sample = Rect::new(control.x + 12.0, control.center_y() - 8.0, 16.0, 16.0);
+                canvas.fill_rounded(sample, 8.0, Color::hex(*rgb));
+                canvas.stroke_rounded(sample, 8.0, palette.strong_stroke, 1.0);
+                canvas.text("색 선택", Rect::new(control.x + 36.0, control.y, control.w - 40.0, control.h), BODY, palette.control_text, Align::Start);
             }
             Control::Button(label) => {
                 self.draw_box(canvas, control, control_hovered, false);
@@ -1125,7 +1168,7 @@ impl SettingsWindow {
         }
         canvas.set_opacity(1.0);
         if self.focus_visible && self.focus == Some(Target::Row(index)) {
-            let ring = if whole_card { rect } else { control };
+            let ring = if whole_card { rect.inset(6.0, 6.0) } else { control };
             canvas.stroke_rounded(ring.inset(-3.0, -3.0), 7.0, palette.focus, 2.0);
         }
     }
@@ -1163,7 +1206,18 @@ impl SettingsWindow {
 
 /// 스냅숏: 창 없이 한 쪽 전체를 그린다(다크·라이트를 정해서). 알파를 곱한 BGRA 픽셀과 크기(픽셀).
 pub fn still(gfx: &Gfx, items: Vec<Item>, page: Page, dark: bool, scale: f32) -> Option<(Vec<u8>, i32, i32)> {
-    let mut window = SettingsWindow {
+    let mut window = preview_window(items, page, dark, scale);
+    window.layout(gfx);
+    window.height = window.content_height.max(DEFAULT_SIZE.1);
+    let width = (window.width * scale).round() as i32;
+    let height = (window.height * scale).round() as i32;
+    let surface = Surface::new(gfx, width, height).ok()?;
+    surface.draw(gfx, scale, |canvas| window.draw(canvas)).ok()?;
+    Some((surface.pixels().to_vec(), width, height))
+}
+
+fn preview_window(items: Vec<Item>, page: Page, dark: bool, scale: f32) -> SettingsWindow {
+    SettingsWindow {
         hwnd: HWND::default(),
         page: Page::ALL.iter().position(|candidate| *candidate == page).unwrap_or(0),
         items,
@@ -1188,16 +1242,7 @@ pub fn still(gfx: &Gfx, items: Vec<Item>, page: Page, dark: bool, scale: f32) ->
         requests: Vec::new(),
         icons: Vec::new(),
         destroyed: true,
-    };
-    window.layout(gfx);
-    // 스크롤 없이 쪽 전체가 보이게
-    window.height = window.content_height.max(DEFAULT_SIZE.1);
-    window.layout(gfx);
-    let width = (window.width * scale).round() as i32;
-    let height = (window.height * scale).round() as i32;
-    let surface = Surface::new(gfx, width, height).ok()?;
-    surface.draw(gfx, scale, |canvas| window.draw(canvas)).ok()?;
-    Some((surface.pixels().to_vec(), width, height))
+    }
 }
 
 impl Drop for SettingsWindow {
@@ -1238,4 +1283,40 @@ fn settings_reopens_hidden_and_minimized_window() {
         window.focus(&gfx, &source, None);
         assert!(unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() });
     }
+}
+
+#[test]
+fn settings_layout_fits_and_scrolls() {
+    use mactatus_core::{settings::Settings, settings_ui::{self, Environment}};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap(); }
+    let gfx = Gfx::new().unwrap();
+    let settings = Settings { island_slots: [4, 5, 6, 1], ..Settings::default() };
+    let env = Environment { version: env!("CARGO_PKG_VERSION").into(), ..Environment::default() };
+    for page in Page::ALL {
+        let items = settings_ui::page(page, &settings, &env);
+        for (width, height) in [(600.0, 372.0), DEFAULT_SIZE, (1280.0, 800.0)] {
+            let mut window = preview_window(items.clone(), page, true, 1.0);
+            window.width = width;
+            window.height = height;
+            window.layout(&gfx);
+            assert!(window.nav_rect(Page::ALL.len() - 1).bottom() <= height);
+            for index in 0..window.items.len() {
+                if !window.interactive(index) { continue; }
+                let target = Target::Row(index);
+                window.ensure_visible(target);
+                let place = window.placed[index];
+                assert!(place.text_width >= 136.0 && place.control.right() <= place.rect.right());
+                assert!(place.rect.y - window.scroll >= HEADER && place.rect.bottom() - window.scroll <= height);
+                assert_eq!(window.hit(place.control.center_x(), place.control.center_y() - window.scroll), Some(target));
+                assert_eq!(window.hit(place.control.center_x(), HEADER - 1.0), None);
+            }
+        }
+        for dark in [false, true] {
+            let (pixels, w, h) = still(&gfx, items.clone(), page, dark, 1.0).unwrap();
+            assert_eq!(pixels.len(), (w * h * 4) as usize);
+        }
+    }
+    drop(gfx);
+    unsafe { CoUninitialize(); }
 }
