@@ -11,6 +11,8 @@ rem The repository path has Korean letters, which some gnu tools cannot handle: 
 set "CARGO_TARGET_DIR=%LOCALAPPDATA%\mactatus-target"
 rem dlltool and the linker that ship with the gnu toolchain
 set "PATH=%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained;%PATH%"
+rem Use the C runtime that ships with Rust even if another MinGW (Strawberry Perl, MSYS2) is on PATH.
+set "RUSTFLAGS=-C link-self-contained=yes"
 cargo build -p mactatus %CARGO_FLAGS%
 if errorlevel 1 exit /b 1
 if not exist build\Mactatus mkdir build\Mactatus

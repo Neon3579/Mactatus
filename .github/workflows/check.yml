@@ -29,6 +29,8 @@ jobs:
         working-directory: windows
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+      # build.cmd·test.cmd와 같은 값(다르면 cargo가 처음부터 다시 만든다)
+      RUSTFLAGS: -C link-self-contained=yes
     steps:
       - uses: actions/checkout@v7
         with:

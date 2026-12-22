@@ -79,7 +79,7 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 build.cmd
 ```
 
-`build\Mactatus\Mactatus.exe`가 만들어진다(`build.cmd debug`로 디버그 빌드). 저장소 경로의 한글(`문서`) 때문에 MinGW 링커가 결과 파일을 못 만들어서, 빌드는 `%LOCALAPPDATA%\mactatus-target`에서 하고 실행 파일만 복사해 온다. rustup의 `self-contained` 폴더(dlltool·링커)도 PATH에 넣어 준다.
+`build\Mactatus\Mactatus.exe`가 만들어진다(`build.cmd debug`로 디버그 빌드). 저장소 경로의 한글(`문서`) 때문에 MinGW 링커가 결과 파일을 못 만들어서, 빌드는 `%LOCALAPPDATA%\mactatus-target`에서 하고 실행 파일만 복사해 온다. rustup의 `self-contained` 폴더(dlltool·링커)도 PATH에 넣어 준다. 다른 MinGW(Strawberry Perl, MSYS2 등)가 깔려 있어도 Rust에 들어 있는 것만 쓰게 한다.
 
 ```bat
 run.cmd
@@ -98,6 +98,7 @@ core 테스트(사용량 파서·조회 흐름·알림 계획, 측정 계산, �
 ```powershell
 $env:CARGO_TARGET_DIR = "$env:LOCALAPPDATA\mactatus-target"
 $env:PATH = "$env:USERPROFILE\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained;$env:PATH"
+$env:RUSTFLAGS = '-C link-self-contained=yes'
 cargo build -p mactatus --release        # → %LOCALAPPDATA%\mactatus-target\release\mactatus.exe
 cargo test -p mactatus-core -p mactatus
 ```
