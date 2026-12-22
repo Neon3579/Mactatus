@@ -20,6 +20,7 @@
 - 대상: **macOS 26 이상만**(deployment target 26.0). 이전 버전용 분기·대체 디자인을 만들지 않는다
 - 개발 맥: MacBook Air M2(노치 있음), macOS 27, Xcode 27.0, Swift 6.4(Xcode를 올리면 `sudo xcodebuild -license accept`와 `-runFirstLaunch`가 필요)
 - 배포: macOS 앱은 소스에서 빌드하고 Windows 실행 파일(ZIP)은 GitHub 릴리즈에 올린다. App Store·공증·자동 업데이트 없음
+- Windows 릴리즈는 버전과 설명 글을 `main`에 넣은 뒤 사용자가 Actions 탭의 "Windows 릴리즈"(`.github/workflows/release.yml`)를 직접 눌러 올린다. 순서는 [windows/README.md](windows/README.md)의 "새 버전 올리기"
 - 공개 저장소다: 이메일·기기 이름·실제 사용량이 보이는 그림이나 로그를 커밋하지 않는다
 
 ## 빌드·테스트

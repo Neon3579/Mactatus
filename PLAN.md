@@ -385,7 +385,7 @@ Claude Fable 모델은 쓰지 않는다. 기본은 Claude Opus 5.5이고, 어려
 - 실행 파일 리소스(앱 매니페스트·버전 정보)는 `app/build.rs`가 COFF 오브젝트로 직접 만들어 넣는다(gnu 도구 모음에는 리소스 컴파일러가 없음). 파일 설명 "Mactatus"가 알림 머리글·작업 관리자에 보이는 이름이 된다
 - 오른쪽 클릭 메뉴는 Win32 팝업 메뉴. 다크 모드를 따르게 하는 공식 방법이 없어 uxtheme.dll의 비공식 함수(서수 135·104·136)를 `app/src/menu_theme.rs` 한 파일에서만 쓴다(없으면 밝은 메뉴)
 - 접근성: UI 자동화(UIA) 공급자를 직접 만들어 내레이터가 읽게 한다. 동작 줄이기·고대비를 따른다
-- 설치 프로그램·서명·자동 업데이트 없음. `build.cmd` → `build\Mactatus\Mactatus.exe`, 릴리즈에는 ZIP으로 올린다
+- 설치 프로그램·서명·자동 업데이트 없음. `build.cmd` → `build\Mactatus\Mactatus.exe`, 릴리즈에는 ZIP으로 올린다. ZIP은 GitHub Actions(`release.yml`)가 만들고, 올리는 버튼은 직접 누른다(2026-12-22)
 - 이 PC는 저장소 경로에 한글(`문서`)이 있어 MinGW 링커가 결과 파일을 못 만든다 → 빌드 결과는 `%LOCALAPPDATA%\mactatus-target`에 둔다(`build.cmd`가 설정)
 - C#판(`windows/src`, `windows/tests`)은 2026-12-22에 지웠다. 필요하면 git 기록(`0d34654`까지)에서 본다
 
