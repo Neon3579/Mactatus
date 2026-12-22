@@ -91,7 +91,7 @@ jobs:
           if ((Get-Item "$folder\Mactatus.exe").VersionInfo.ProductVersion -ne $env:VERSION) { throw '실행 파일의 버전이 달라요.' }
           $app = Start-Process "$folder\Mactatus.exe" -PassThru
           $null = $app.Handle
-          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 10
           .\measure.ps1 -Seconds 5 -CheckIsland | Format-List
           taskkill /pid $app.Id
           if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
@@ -102,8 +102,8 @@ jobs:
             & "$folder\register-identity.cmd" -NoRestart @option
             if ($LASTEXITCODE -ne 0) { throw '실시간 알림을 등록하지 못했어요.' }
             & "$folder\register-identity.cmd" -Uninstall -NoRestart
-            $left = powershell -NoProfile -Command "Get-AppxPackage Mactatus.Windows; Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=Mactatus'"
-            if ($left) { throw '실시간 알림 등록이나 인증서가 지워지지 않았어요.' }
+            $left = powershell -NoProfile -Command "@(Get-AppxPackage Mactatus.Windows).Count + @(Get-ChildItem Cert:\CurrentUser\My, Cert:\LocalMachine\TrustedPeople -ErrorAction Stop | Where-Object Subject -eq 'CN=Mactatus').Count"
+            if ($left -ne '0') { throw '실시간 알림 등록이나 인증서가 지워지지 않았어요.' }
           }
 
       - uses: actions/upload-artifact@v7
