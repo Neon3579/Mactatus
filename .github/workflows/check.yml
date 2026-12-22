@@ -200,26 +200,22 @@ jobs:
             for _ in $(seq "$2"); do kill -0 $pid 2>/dev/null || break; sleep 1; done
             if kill -0 $pid 2>/dev/null; then echo "  멈춤($2초)"; kill -9 $pid; wait $pid 2>/dev/null || true; fi
           }
-          csrutil status || true
-          uptime
-          find /System/Library/LaunchDaemons /System/Library/LaunchAgents -iname '*icon*'
-          pgrep -fl -i icon || echo "아이콘 프로세스 없음"
-          for target in system/com.apple.iconservices.iconservicesd "gui/$(id -u)/com.apple.iconservices.iconservicesagent" "user/$(id -u)/com.apple.iconservices.iconservicesagent"; do
-            echo "-- $target"
-            launchctl print "$target" 2>&1 | grep -E "state|runs|last exit|pid|path|Could not|disabled" | head -8 || true
-          done
-          { launchctl print-disabled system; launchctl print-disabled "gui/$(id -u)"; } 2>/dev/null | grep -i icon || echo "꺼 둔 아이콘 서비스 없음"
-          try_icon "그대로" 15
-          pgrep -fl -i icon || echo "아이콘 프로세스 없음"
-          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -iname '*icon*' 2>/dev/null | head -5
-          sudo log show --last 1m --style compact --predicate 'process CONTAINS[c] "iconservices" OR subsystem CONTAINS[c] "iconservices"' 2>/dev/null | tail -25 | cut -c1-260
-          busy=$(pgrep -i iconservicesagent | head -1 || true)
-          if [ -n "$busy" ]; then sudo sample "$busy" 1 -file agent.txt > /dev/null || true; sed '/^Binary Images/,$d' agent.txt | grep -A45 "Call graph" | cut -c1-190; fi
-          sudo pkill -9 -i iconservices || true
-          sleep 2
-          try_icon "서비스를 다시 띄운 뒤" 25
-          sudo rm -rf /Library/Caches/com.apple.iconservices.store || true
-          sudo pkill -9 -i iconservices || true
-          sleep 2
-          try_icon "저장해 둔 아이콘을 지운 뒤" 25
-          system_profiler SPDisplaysDataType | head -20
+          report=$(find ~/Library/Logs/DiagnosticReports -name 'iconservicesagent*' | sort | tail -1)
+          if [ -n "$report" ]; then tail -n +2 "$report" | python3 -c '
+          import json,sys
+          r=json.load(sys.stdin)
+          print(r.get("exception"), r.get("termination"), r.get("asi"))
+          t=r["threads"][r.get("faultingThread",0)]
+          for f in t["frames"][:14]: print("   ", r["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"))
+          '; fi || true
+          agent="gui/$(id -u)/com.apple.iconservices.iconservicesagent"
+          launchctl bootout "$agent" || true
+          launchctl print "$agent" 2>&1 | head -3 || true
+          try_icon "사용자 쪽 서비스를 내린 뒤" 15
+          try_icon "한 번 더" 15
+          sudo launchctl bootout system/com.apple.iconservices.iconservicesagent || true
+          try_icon "시스템 쪽 서비스도 내린 뒤" 15
+          try_icon "한 번 더" 15
+          sudo launchctl bootout system/com.apple.iconservices.iconservicesd || true
+          try_icon "iconservicesd도 내린 뒤" 15
+          try_icon "한 번 더" 15
