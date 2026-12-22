@@ -42,6 +42,35 @@ struct ClaudeParserTests {
     @Test func emptyResponseFails() {
         #expect(throws: UsageIssue.self) { try ClaudeUsageParser.snapshot(from: Data("{}".utf8), plan: nil) }
     }
+
+    /// 로그 파일을 실제로 열어 센다. 두 번 기록된 응답은 한 번만, 지난 날의 응답은 빼고, 파일이 바뀌면 다시 읽는다.
+    @Test func localLogCountsTodayOnce() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = home.appendingPathComponent(".claude/projects/sample/session.jsonl")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let now = Date()
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        func row(_ id: String, _ time: Date, output: Int) -> String {
+            #"{"type":"assistant","timestamp":"\#(iso.string(from: time))","message":{"id":"\#(id)","usage":{"input_tokens":10,"cache_creation_input_tokens":5,"output_tokens":\#(output)}}}"#
+        }
+        func write(_ rows: [String], modified: Date) throws {
+            try Data(rows.joined(separator: "\n").utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+        }
+        let rows = [row("a", now, output: 50), row("a", now, output: 50), row("b", now, output: 7),
+                    row("old", now.addingTimeInterval(-48 * 3600), output: 1000), #"깨진 줄 "usage" 깨진 줄 "usage""#]
+        try write(rows, modified: now)
+        let usage = ClaudeLocalUsage(home: home)
+        #expect(await usage.todayNotes(now: now) == ["오늘: 응답 2개 · 입력 30 · 출력 57 토큰"])
+
+        try write(rows + [row("c", now, output: 3)], modified: now.addingTimeInterval(1))
+        #expect(await usage.todayNotes(now: now) == ["오늘: 응답 3개 · 입력 45 · 출력 60 토큰"])
+
+        try FileManager.default.removeItem(at: file)
+        #expect(await usage.todayNotes(now: now).isEmpty)
+    }
 }
 
 @Suite("Codex")

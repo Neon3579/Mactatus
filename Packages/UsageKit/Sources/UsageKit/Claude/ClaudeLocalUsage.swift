@@ -12,7 +12,12 @@ actor ClaudeLocalUsage {
         var seen: Set<String> = []
     }
 
+    private let home: URL
     private var cache: [String: FileTotals] = [:]
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.home = home
+    }
 
     func todayNotes(now: Date = Date()) -> [String] {
         let today = Calendar.current.startOfDay(for: now)
@@ -20,7 +25,7 @@ actor ClaudeLocalUsage {
         var output = 0, input = 0, messages = 0
         var live: Set<String> = []
 
-        for path in Self.recentLogFiles(since: today) {
+        for path in Self.recentLogFiles(home: home, since: today) {
             live.insert(path)
             guard let modified = (try? fm.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { continue }
             let totals: FileTotals
@@ -92,9 +97,8 @@ actor ClaudeLocalUsage {
     }
 
     /// CLI와 데스크톱 앱 세션 로그 중 오늘 수정된 파일.
-    private static func recentLogFiles(since day: Date) -> [String] {
+    private static func recentLogFiles(home: URL, since day: Date) -> [String] {
         let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
         var roots = [home.appendingPathComponent(".claude/projects"), home.appendingPathComponent(".config/claude/projects")]
         let appSupport = home.appendingPathComponent("Library/Application Support/Claude")
         for sub in ["local-agent-mode-sessions", "claude-code-sessions"] {
