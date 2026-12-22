@@ -326,13 +326,23 @@ unsafe extern "system" fn island_wndproc(hwnd: HWND, message: u32, wparam: WPARA
                 return LRESULT(0);
             };
             let command = show_menu(owner, x, y, true, &items);
+            let item = match (command, target) {
+                (Some(command), Some(target)) if command >= MENU_ITEM_BASE => Some((target, command - MENU_ITEM_BASE)),
+                _ => None,
+            };
+            // 휴지통으로 보내기는 Windows가 확인 창을 띄울 수 있어서, 메뉴가 아직 열린 것으로 두고 앱 상태를 놓은 채 한다
+            if let Some((target, command)) = item
+                && let Some(path) = with_app(|app| app.modules.recycle_path(target, command as u32)).flatten()
+            {
+                crate::shell::recycle(hwnd, &path);
+            }
             with_app(|app| {
                 if let Some(island) = app.island.as_mut() {
                     island.menu_closed(owner);
                 }
-                match (command, target) {
-                    (Some(command), Some(target)) if command >= MENU_ITEM_BASE => app.item_menu_command(target, command - MENU_ITEM_BASE),
-                    (Some(command), _) => app.menu_command(command),
+                match (command, item) {
+                    (_, Some((target, command))) => app.item_menu_command(target, command),
+                    (Some(command), None) => app.menu_command(command),
                     _ => {}
                 }
             });
@@ -1074,10 +1084,9 @@ impl App {
     }
 
     /// 한도 알림. 리셋 알림만 있으면 정보, 한도 알림이 있으면 경고 아이콘.
-    /// 아일랜드에 잠깐 보여주고, 알림 영역 아이콘이 있으면 Windows 알림도 보낸다.
+    /// 아일랜드에 잠깐 보여주고, 아일랜드에 띄울 수 없으면(꺼짐·전체 화면·이미 펼침·자동 알림 끔) Windows 알림으로 보낸다.
     fn send_alerts(&mut self, snapshot: &UsageSnapshot) {
-        let settings = self.settings.get();
-        let alerts = self.alerts.handle(snapshot, settings.alerts(), time::now_ms());
+        let alerts = self.alerts.handle(snapshot, self.settings.get().alerts(), time::now_ms());
         if alerts.is_empty() {
             return;
         }
@@ -1086,13 +1095,14 @@ impl App {
             [alert] => (alert.title.clone(), alert.body.clone()),
             _ => (format!("한도 알림 {}개", alerts.len()), alerts.iter().map(|alert| alert.title.as_str()).collect::<Vec<_>>().join("\n")),
         };
-        // 아일랜드가 보이면 아일랜드에만, 아니면(꺼짐·전체 화면) Windows 알림으로
-        let island_visible = self.island.as_ref().is_some_and(|island| !island.is_hidden());
-        if island_visible {
-            self.island_call(|island, gfx, data| island.flash(gfx, data, Flash::usage(warning, title)));
-        } else if settings.usage_icon_enabled {
-            // 방해 금지 중에는 Windows가 조용히 넘긴다
-            self.usage_icon.show_balloon(&title, &body, warning);
+        let flash = Flash::usage(warning, title.clone());
+        let shown = self.island_call(|island, gfx, data| island.flash(gfx, data, flash)).unwrap_or(false)
+            // 사용량 아이콘을 꺼 두었으면 시스템 아이콘으로 보낸다(방해 금지 중에는 Windows가 조용히 넘긴다)
+            || self.usage_icon.show_balloon(&title, &body, warning)
+            || self.system_icon.show_balloon(&title, &body, warning);
+        if !shown {
+            // 보여줄 곳이 없으면 알린 것으로 치지 않고 다음 조회 때 다시 알린다
+            self.alerts.forget(&alerts);
         }
     }
 

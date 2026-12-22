@@ -482,11 +482,6 @@ impl Island {
         self.visible_tab
     }
 
-    /// 전체 화면 앱 때문에 숨어 있음(이때는 알림을 보여주지 않는다).
-    pub fn is_hidden(&self) -> bool {
-        self.hidden
-    }
-
     /// 다른 창 뒤에 가려진 요약을 위해 GPU 엔진 카운터를 계속 열어 두지 않는다.
     pub fn summary_visible(&self) -> bool {
         if self.hidden || self.idle { return false; }
@@ -626,10 +621,11 @@ impl Island {
     }
 
     /// 잠깐 보여주는 알림. 바탕화면 높이면 그동안 맨 위로 올린다.
-    pub fn flash(&mut self, gfx: &Gfx, data: &IslandData, mut flash: Flash) {
+    /// 지금은 띄울 수 없으면(전체 화면·잠김·이미 펼침·자동 알림 끔) 버리고 false를 돌려준다.
+    pub fn flash(&mut self, gfx: &Gfx, data: &IslandData, mut flash: Flash) -> bool {
         self.evaluate_full_screen(gfx, data);
         if !allow_flash(self.hidden, self.idle, self.view.expanded, self.options.hotzone, data.settings.island_alerts) {
-            return;
+            return false;
         }
         self.kill_timer(TIMER_HOVER);
         self.stop_peek();
@@ -646,6 +642,7 @@ impl Island {
         self.painted_key = None;
         unsafe { SetTimer(self.hwnd, TIMER_FLASH, duration, None) };
         self.data_changed(gfx, data);
+        true
     }
 
     /// 오른쪽 클릭 메뉴가 열리거나 파일을 끌기 시작함(그동안은 접지 않는다).
@@ -851,7 +848,8 @@ impl Island {
             WM_ISLAND_APPBAR => {}
             WM_ISLAND_FOREGROUND => {
                 self.evaluate_full_screen(gfx, data);
-                self.apply_z_order();
+                // 메뉴나 확인 창이 떠 있을 때 순서를 다시 맞추면 아일랜드가 그 창을 덮는다
+                if self.menus == 0 { self.apply_z_order(); }
             }
             WM_DPICHANGED => self.reposition(gfx, data),
             _ => return None,

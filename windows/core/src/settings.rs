@@ -52,7 +52,7 @@ pub struct Settings {
     pub system_icon_style: SystemIconStyle,
     /// 펼침에 보여줄 CPU 상위 프로그램 수(0이면 숨김)
     pub process_count: i32,
-    /// AI 사용량 아이콘을 알림 영역에 보일지(한도 알림 풍선도 이 아이콘으로 보낸다)
+    /// AI 사용량 아이콘을 알림 영역에 보일지(아일랜드에 띄울 수 없는 한도 알림도 이 아이콘으로 보낸다)
     pub usage_icon_enabled: bool,
     /// 화면 위쪽 가운데의 다이나믹 아일랜드를 띄울지
     pub island_enabled: bool,

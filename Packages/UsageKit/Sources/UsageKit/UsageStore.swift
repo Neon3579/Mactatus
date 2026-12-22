@@ -57,19 +57,23 @@ public final class UsageStore {
         loop = nil
     }
 
-    public func refresh() async {
+    /// 켜진 서비스를 조회한다. 네트워크가 아닌 실패가 이어진 서비스는 조회 간격을 늘려 건너뛴다(`RefreshPolicy`).
+    /// - Parameter force: 사용자가 새로 고침 버튼을 눌렀을 때만 `true`. 늦춰 둔 서비스도 바로 다시 묻는다.
+    ///   주기 조회·팝오버 열기·잠자기 해제 같은 자동 새로 고침은 `false`로 두어 대기 간격을 지킨다(비공식 API를 너무 자주 부르지 않게).
+    public func refresh(force: Bool = false) async {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer {
             isRefreshing = false
             lastRefresh = Date()
         }
+        let now = Date()
+        let baseInterval = interval()
         let targets = providers.values.filter { provider in
-            guard isEnabled(provider.id) else { return false }
-            // 네트워크가 아닌 실패가 이어지면 조회 간격을 늘린다(최대 4배)
-            let failures = consecutiveFailures[provider.id, default: 0]
-            guard failures > 0, let last = states[provider.id]?.lastAttempt else { return true }
-            return Date().timeIntervalSince(last) >= interval() * Double(1 << min(failures, 2)) * 0.9
+            isEnabled(provider.id) && RefreshPolicy.isDue(
+                failures: consecutiveFailures[provider.id, default: 0],
+                lastAttempt: states[provider.id]?.lastAttempt,
+                interval: baseInterval, now: now, force: force)
         }
         for provider in targets { states[provider.id, default: ProviderState()].isLoading = true }
 

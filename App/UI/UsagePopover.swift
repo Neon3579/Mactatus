@@ -54,7 +54,7 @@ struct UsagePopover: View {
             .frame(width: 340)
         }
         .task {
-            // 열 때 1분 넘게 지났으면 바로 새로 고친다
+            // 열 때 1분 넘게 지났으면 바로 새로 고친다(실패한 서비스의 대기 간격은 지킨다)
             if (store.lastRefresh ?? .distantPast).timeIntervalSinceNow < -60 { await store.refresh() }
         }
     }
@@ -70,7 +70,8 @@ struct UsagePopover: View {
                 ProgressView().controlSize(.small)
             } else {
                 Button {
-                    Task { await store.refresh() }
+                    // 직접 누르면 실패 대기 간격을 무시하고 다시 묻는다(예: 나중에 켠 Antigravity)
+                    Task { await store.refresh(force: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }

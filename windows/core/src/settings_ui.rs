@@ -511,7 +511,7 @@ fn usage(page: &mut Builder) {
     page.toggle(
         RowId::Alerts,
         "한도 알림",
-        Some("정한 비율을 넘으면 다이나믹 아일랜드에 잠깐 보여줘요. 아일랜드가 숨어 있으면 Windows 알림으로 보내요."),
+        Some("정한 비율을 넘으면 다이나믹 아일랜드에 잠깐 보여줘요. 아일랜드에 띄울 수 없으면 Windows 알림으로 보내요."),
     );
     page.choice(RowId::WarnPercent, "주의", None, true);
     page.choice(RowId::CriticalPercent, "위험", None, true);

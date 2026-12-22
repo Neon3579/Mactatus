@@ -47,6 +47,10 @@ pub const TIMER_TRAY_EXPIRY: usize = 103;
 pub const TIMER_CLIPBOARD: usize = 104;
 pub const TIMER_BLUETOOTH: usize = 105;
 
+// 목록 항목 메뉴에서 "휴지통으로 보내기"의 번호
+const RECYCLE_DOWNLOAD: u32 = 3;
+const RECYCLE_SCREENSHOT: u32 = 4;
+
 /// 작업 스레드에서 UI 스레드로 보내는 함수.
 pub type Post = Arc<dyn Fn(ModuleEvent) + Send + Sync>;
 
@@ -257,10 +261,10 @@ impl Modules {
         let Target::Item(tab, index) = target else { return Vec::new() };
         let items: &[(u32, &str)] = match tab {
             Tab::Downloads if self.downloads.as_ref().and_then(|module| module.path(index)).is_some() => {
-                &[(0, "열기"), (1, "폴더에서 보기"), (2, "복사"), (99, ""), (3, "휴지통으로 보내기")]
+                &[(0, "열기"), (1, "폴더에서 보기"), (2, "복사"), (99, ""), (RECYCLE_DOWNLOAD, "휴지통으로 보내기")]
             }
             Tab::Screenshots if self.screenshots.as_ref().and_then(|module| module.path(index)).is_some() => {
-                &[(0, "열기"), (1, "복사"), (2, "편집"), (3, "폴더에서 보기"), (99, ""), (4, "휴지통으로 보내기")]
+                &[(0, "열기"), (1, "복사"), (2, "편집"), (3, "폴더에서 보기"), (99, ""), (RECYCLE_SCREENSHOT, "휴지통으로 보내기")]
             }
             Tab::FileTray if self.tray.as_ref().and_then(|module| module.item(index)).is_some() => {
                 &[(0, "열기"), (1, "폴더에서 보기"), (2, "복사"), (99, ""), (3, "트레이에서 빼기")]
@@ -280,19 +284,35 @@ impl Modules {
         items.iter().map(|(id, label)| (*id, (*label).to_owned())).collect()
     }
 
-    /// 목록 항목 메뉴에서 고름.
+    /// 목록 항목 메뉴에서 "휴지통으로 보내기"를 골랐으면 그 파일. Windows가 확인 창을 띄울 수 있어서
+    /// 앱이 상태를 놓고 [`crate::shell::recycle`]을 부른 뒤 [`menu_command`](Self::menu_command)로 목록을 새로 읽는다.
+    pub fn recycle_path(&self, target: Target, command: u32) -> Option<String> {
+        let path = match (target, command) {
+            (Target::Item(Tab::Downloads, index), RECYCLE_DOWNLOAD) => self.downloads.as_ref()?.path(index)?,
+            (Target::Item(Tab::Screenshots, index), RECYCLE_SCREENSHOT) => self.screenshots.as_ref()?.path(index)?,
+            _ => return None,
+        };
+        Some(path.to_owned())
+    }
+
+    /// 목록 항목 메뉴에서 고름. "휴지통으로 보내기"는 앱이 이미 보냈으므로([`recycle_path`](Self::recycle_path)) 목록만 다시 읽는다.
     pub fn menu_command(&mut self, target: Target, command: u32) -> Response {
         let Target::Item(tab, index) = target else { return Response::default() };
         let mut response = Response::default();
         match tab {
-            Tab::Downloads => {
-                let Some(path) = self.downloads.as_ref().and_then(|module| module.path(index)).map(str::to_owned) else { return response };
-                response = self.file_command(&path, command, &[0, 1, 2, 3]);
-                if command == 3
-                    && let Some(downloads) = &self.downloads
-                {
+            Tab::Downloads if command == RECYCLE_DOWNLOAD => {
+                if let Some(downloads) = &self.downloads {
                     downloads.scan_recent();
                 }
+            }
+            Tab::Screenshots if command == RECYCLE_SCREENSHOT => {
+                if let Some(screenshots) = &self.screenshots {
+                    screenshots.scan_recent();
+                }
+            }
+            Tab::Downloads => {
+                let Some(path) = self.downloads.as_ref().and_then(|module| module.path(index)).map(str::to_owned) else { return response };
+                response = self.file_command(&path, command, &[0, 1, 2]);
             }
             Tab::Screenshots => {
                 let Some(path) = self.screenshots.as_ref().and_then(|module| module.path(index)).map(str::to_owned) else { return response };
@@ -302,19 +322,10 @@ impl Modules {
                         crate::shell::edit_path(&path);
                         response = Response::collapse();
                     }
-                    _ => {
-                        // 열기 · 폴더에서 보기 · 휴지통(번호를 파일 공통 동작에 맞춘다)
-                        response = self.file_command(&path, match command {
-                            0 => 0,
-                            3 => 1,
-                            _ => 3,
-                        }, &[0, 1, 3]);
-                        if command == 4
-                            && let Some(screenshots) = &self.screenshots
-                        {
-                            screenshots.scan_recent();
-                        }
-                    }
+                    // 열기 · 폴더에서 보기(번호를 파일 공통 동작에 맞춘다)
+                    0 => response = self.file_command(&path, 0, &[0]),
+                    3 => response = self.file_command(&path, 1, &[1]),
+                    _ => {}
                 }
             }
             Tab::FileTray => {
@@ -356,7 +367,7 @@ impl Modules {
         response
     }
 
-    /// 파일 공통 동작: 0 열기 · 1 폴더에서 보기 · 2 복사 · 3 휴지통. `allowed`에 없는 번호는 무시한다.
+    /// 파일 공통 동작: 0 열기 · 1 폴더에서 보기 · 2 복사. `allowed`에 없는 번호는 무시한다.
     fn file_command(&self, path: &str, command: u32, allowed: &[u32]) -> Response {
         if !allowed.contains(&command) {
             return Response::default();
@@ -372,10 +383,6 @@ impl Modules {
             }
             2 => {
                 crate::clip::write_files(self.hwnd, &[path.to_owned()]);
-                Response::default()
-            }
-            3 => {
-                crate::shell::recycle(path);
                 Response::default()
             }
             _ => Response::default(),
@@ -757,4 +764,22 @@ fn toggle<T>(slot: &mut Option<T>, on: bool, make: impl FnOnce() -> T) {
     } else if !on {
         *slot = None;
     }
+}
+
+#[test]
+fn only_the_trash_item_is_recycled() {
+    let modules = Modules::sample(0);
+    let mut recycled = Vec::new();
+    for tab in [Tab::Downloads, Tab::Screenshots, Tab::FileTray, Tab::Clipboard] {
+        let target = Target::Item(tab, 0);
+        let items = modules.menu_items(target);
+        assert!(!items.is_empty(), "{tab:?} 메뉴가 비어 있음");
+        for (id, label) in items {
+            if modules.recycle_path(target, id).is_some() {
+                recycled.push((tab, label));
+            }
+        }
+    }
+    let trash = || "휴지통으로 보내기".to_owned();
+    assert_eq!(recycled, [(Tab::Downloads, trash()), (Tab::Screenshots, trash())]);
 }
