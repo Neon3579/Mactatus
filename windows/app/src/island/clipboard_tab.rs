@@ -95,7 +95,8 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
     }));
     let entries = clipboard_list::rows(items, screenshots, search, filter);
     if entries.is_empty() {
-        return cy - y + ui.empty_state(GLYPH, "표시할 항목이 없어요", "다른 분류를 선택하거나 검색어를 바꿔 보세요.", x, cy, width);
+        let (title, detail) = empty_text(filter != 0 || !search.is_empty(), module.is_some());
+        return cy - y + ui.empty_state(GLYPH, title, detail, x, cy, width);
     }
     if let Some(key) = preview
         && let Some(entry) = entries.iter().find(|row| key.matches(data, row))
@@ -154,6 +155,17 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
     }
     cy += count.div_ceil(cols) as f32 * (h + gap);
     cy - y
+}
+
+/// 보여줄 것이 없을 때의 제목과 설명. 분류나 검색으로 걸러서 없는 것과 기록이 아예 없는 것을 나눈다.
+fn empty_text(filtered: bool, clipboard: bool) -> (&'static str, &'static str) {
+    if filtered {
+        ("표시할 항목이 없어요", "다른 분류를 선택하거나 검색어를 바꿔 보세요.")
+    } else if clipboard {
+        ("기록이 없어요", "글이나 그림, 파일을 복사하면 여기에 보여요.")
+    } else {
+        ("스크린샷이 없어요", "스크린샷을 찍으면 여기에 보여요.")
+    }
 }
 
 /// 고정하지 않은 기록 수(지우기 버튼이 지울 것).
