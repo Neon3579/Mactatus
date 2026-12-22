@@ -45,16 +45,11 @@ jobs:
         shell: cmd
         run: call test.cmd --locked
 
-      # 창을 실제로 띄우는 테스트(평소의 cargo test에서는 건너뛴다)
+      # 창을 실제로 띄우거나 성능 카운터를 읽는 테스트(평소의 cargo test에서는 건너뛴다).
+      # native_island_transitions는 뺀다: 배경 흐림을 화면에서 확인하는데 이 러너의 Windows는 흐림 대신 단색을 그린다
       - name: 창 테스트
         shell: cmd
-        run: call test.cmd --locked -- --ignored --test-threads=1 native_island_guide settings_reopens
-
-      # 임시: 나머지 창 테스트도 이 러너에서 되는지 본다
-      - name: 창 테스트 시험(임시)
-        shell: cmd
-        continue-on-error: true
-        run: call test.cmd --locked -- --ignored --test-threads=1 --nocapture native_island_transitions primary_vblank scalar_counters
+        run: call test.cmd --locked -- --ignored --test-threads=1 native_island_guide settings_reopens scalar_counters
 
       - name: 코드 경고 검사(clippy)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -103,19 +98,6 @@ jobs:
           taskkill /pid $app.Id
           if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
           if ($app.ExitCode -ne 0) { throw "앱이 비정상으로 꺼졌어요(종료 코드 $($app.ExitCode))." }
-
-      # 임시: 개발 환경에서 Artifacts를 받을 수 없어 확인할 그림을 기록에 글자로 남긴다
-      - name: 그림을 기록에 남기기(임시)
-        if: ${{ !cancelled() }}
-        run: |
-          foreach ($name in 'screen-guide', 'screen-start', 'screen-open', 'island-guide-dark', 'island-guide-light', 'island-tip-dark', 'island-clipboard-clear-dark', 'island-compact-dark', 'island-system-dark', 'settings-general-light') {
-            $path = "$PWD\snapshots\$name.png"
-            if (-not (Test-Path $path)) { continue }
-            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
-            Write-Host "IMAGE-BEGIN windows-$name.png"
-            for ($i = 0; $i -lt $text.Length; $i += 4000) { Write-Host $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-            Write-Host 'IMAGE-END'
-          }
 
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
