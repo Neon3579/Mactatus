@@ -108,10 +108,15 @@ jobs:
           if-no-files-found: ignore
 
   macos:
-    name: macOS (Swift)
+    name: macOS (Swift, ${{ matrix.runner }})
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     # 앱이 지원하는 가장 낮은 버전(macOS 26). 개발 맥과 같은 macOS 27(xcode-27)은 빈 자리가 없어 배정받지 못했다
-    runs-on: macos-26
+    # 임시: Apple Silicon 러너도 자리가 없을 때가 있어 Intel 러너와 견주어 본다
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -152,6 +157,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: macos-screens
+          name: macos-screens-${{ matrix.runner }}
           path: snapshots
           if-no-files-found: ignore
