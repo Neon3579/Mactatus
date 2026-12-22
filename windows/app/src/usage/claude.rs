@@ -1,6 +1,6 @@
 //! 비공식: Claude Code OAuth 사용량 API와 `claude -p /usage` 출력.
 //! 형식은 macOS 27.0.1 · Claude Code 2.1.294에서 확인했다. Windows의 로그인 정보 위치(%USERPROFILE%\.claude\.credentials.json)는
-//! Claude Code 문서·외부 보고를 근거로 했다(C#판과 같음).
+//! Claude Code 문서·외부 보고를 근거로 했다.
 //!
 //! 1) 로그인 정보 파일의 토큰으로 사용량 API 조회
 //! 2) 토큰이 만료됐으면 `claude -p /usage`(모델 요청 없음)로 읽는다. 이때 Claude Code가 토큰도 갱신한다.

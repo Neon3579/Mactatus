@@ -1,5 +1,5 @@
 //! 비공식: Claude Code 사용량 API(`api.anthropic.com/api/oauth/usage`) 응답과 `claude -p /usage` 출력.
-//! macOS 27.0.1 · Claude Code 2.1.294에서 확인한 형식을 그대로 쓴다(C#판과 같은 규칙).
+//! macOS 27.0.1 · Claude Code 2.1.294에서 확인한 형식을 그대로 쓴다.
 
 use super::format::{parse_date, plan_name};
 use super::{ProviderId, UsageIssue, UsageSnapshot, UsageWindow};

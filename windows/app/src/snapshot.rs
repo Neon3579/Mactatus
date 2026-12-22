@@ -1,7 +1,7 @@
 //! `mactatus.exe --snapshot 폴더`: 한 번 조회·측정한 뒤 결과 요약(summary.txt),
 //! 알림 영역 아이콘 모음(tray-light.png · tray-dark.png), 다이나믹 아일랜드(island-*-light.png · island-*-dark.png:
-//! 미니 · 일시 알림 · AI 사용량 탭 · 빈 사용량 탭 · 시스템 탭)를 200% 배율로 저장하고 끝낸다.
-//! 알림 영역·아일랜드를 열지 않고 확인할 때 쓴다. 요약은 C#판 스냅숏과 같은 형식이라 두 결과를 나란히 비교할 수 있다.
+//! 미니 · 일시 알림 · 탭마다 · 사용 안내 · 버튼 이름 풍선 · 지우기 확인)를 200% 배율로 저장하고 끝낸다.
+//! 알림 영역·아일랜드를 열지 않고 확인할 때 쓴다. 요약 형식을 유지해서 전에 만든 스냅숏과 나란히 비교할 수 있게 한다.
 //! 아일랜드는 늘 검정이라 라이트·다크는 뒤에 깔린 바탕색만 다르다.
 //! 요약에는 토큰·이메일·IP 주소를 넣지 않는다.
 
@@ -24,7 +24,7 @@ use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use windows::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
 
 use crate::gfx::Gfx;
-use crate::island::{self, Flash, IslandData, Still, Tab};
+use crate::island::{self, Flash, IslandData, Still, Tab, Target};
 use crate::modules::Modules;
 use crate::theme::Look;
 use crate::tray_icons::IconPainter;
@@ -66,7 +66,7 @@ pub fn run(folder: &Path) -> bool {
 
     let mut ok = true;
     let summary = summary(&usage, &settings, latest.as_ref(), &history);
-    // 메모장 등에서 한글이 깨지지 않게 BOM을 붙인다(C#판과 같음)
+    // 메모장 등에서 한글이 깨지지 않게 BOM을 붙인다
     if std::fs::write(folder.join("summary.txt"), [b"\xEF\xBB\xBF".as_slice(), summary.as_bytes()].concat()).is_err() {
         mactatus_core::log::error("snapshot", "summary.txt를 쓰지 못했어요.");
         ok = false;
@@ -96,7 +96,7 @@ pub fn run(folder: &Path) -> bool {
     ok
 }
 
-/// 알림 영역 아이콘 모음(32픽셀 = 200% 배율): 사용량 게이지 4단계 · 숫자, 시스템 그래프 · 숫자 · 아이콘(C#판과 같은 순서·값).
+/// 알림 영역 아이콘 모음(32픽셀 = 200% 배율): 사용량 게이지 4단계 · 숫자, 시스템 그래프 · 숫자 · 아이콘.
 fn save_tray_icons(gfx: &Gfx, path: &Path, look: &Look, light: bool) -> bool {
     const SIZE: i32 = 32;
     const GAP: i32 = 16;
@@ -142,18 +142,18 @@ fn save_island(
     const SCALE: f32 = 2.0;
     let now = time::now_ms();
     let modules = Modules::new(HWND::default(), Arc::new(|_| {}));
-    let data = IslandData { usage, settings, snapshot, history, modules: &modules, now };
+    let data = IslandData { usage, settings, snapshot, history, modules: &modules, hotkey_failed: false, now };
     // 파일 탭은 예시 내용으로(실제 다운로드·클립보드는 읽지 않는다)
     let samples = Modules::sample(now);
-    let files = IslandData { usage, settings, snapshot, history, modules: &samples, now };
+    let files = IslandData { usage, settings, snapshot, history, modules: &samples, hotkey_failed: false, now };
     // 빈 상태: 서비스를 모두 끄고 결과도 없음
     let empty_usage = UsageStore::default();
     let empty_settings = Settings { claude_enabled: false, codex_enabled: false, gemini_enabled: false, ..settings.clone() };
-    let empty = IslandData { usage: &empty_usage, settings: &empty_settings, snapshot, history, modules: &modules, now };
+    let empty = IslandData { usage: &empty_usage, settings: &empty_settings, snapshot, history, modules: &modules, hotkey_failed: false, now };
     let flash = Flash::usage(true, "Claude Code 5시간 한도 82%".to_owned());
 
     let list_settings = Settings { clipboard_grid: false, ..settings.clone() };
-    let list_data = IslandData { usage, settings: &list_settings, snapshot, history, modules: &samples, now };
+    let list_data = IslandData { usage, settings: &list_settings, snapshot, history, modules: &samples, hotkey_failed: false, now };
     let stills = [
         ("compact", &data, Still::Compact),
         ("flash", &data, Still::Flash(flash)),
@@ -174,20 +174,17 @@ fn save_island(
         ("clipboard", &files, Still::Expanded(Tab::Clipboard)),
         ("bluetooth", &files, Still::Expanded(Tab::Bluetooth)),
         ("compact-download", &files, Still::Compact),
+        ("guide", &files, Still::Expanded(Tab::Guide)),
+        ("tip", &files, Still::Tip(Tab::Clipboard, Target::Tab(Tab::Downloads))),
+        ("clipboard-clear", &files, Still::Clearing),
     ];
     let mut ok = true;
     for (name, data, still) in stills {
-        let still_ref = &still;
         for (look, light, background) in [
             ("light", true, [0xF3, 0xF3, 0xF3, 0xFF]),
             ("dark", false, [0x20, 0x20, 0x20, 0xFF]),
         ] {
-            let cloned = match still_ref {
-                Still::Compact => Still::Compact,
-                Still::Flash(flash) => Still::Flash(flash.clone()),
-                Still::Expanded(tab) => Still::Expanded(*tab),
-            };
-            let Some((width, height, pixels)) = island::render_still_for(gfx, data, cloned, SCALE, light) else {
+            let Some((width, height, pixels)) = island::render_still_for(gfx, data, still.clone(), SCALE, light) else {
                 ok = false;
                 continue;
             };
@@ -254,7 +251,7 @@ fn blend(image: &mut [u8], image_width: i32, pixels: &[u8], width: i32, height: 
     }
 }
 
-/// 조회·측정 결과 요약(C#판 summary.txt와 같은 형식). 토큰·이메일·IP 주소는 넣지 않는다.
+/// 조회·측정 결과 요약(summary.txt). 토큰·이메일·IP 주소는 넣지 않는다.
 fn summary(usage: &UsageStore, settings: &Settings, snapshot: Option<&SystemSnapshot>, history: &MetricsHistory) -> String {
     let now = time::now_ms();
     let zones = Zones::new();
@@ -362,13 +359,13 @@ fn summary(usage: &UsageStore, settings: &Settings, snapshot: Option<&SystemSnap
                 text,
                 "배터리 {}% · 충전 {} · 전원 {} · 남은 시간 {}분 · 충전 횟수 {} · 최대 용량 {} · 전력 {}W · 절약 {}",
                 battery.percent,
-                dotnet_bool(battery.is_charging),
-                dotnet_bool(battery.on_ac),
+                bool_text(battery.is_charging),
+                bool_text(battery.on_ac),
                 optional(battery.minutes_remaining),
                 optional(battery.cycle_count),
                 battery.health.map_or_else(|| "-".to_owned(), format::percent),
                 battery.watts.map_or_else(|| "-".to_owned(), |watts| fixed(watts, 1)),
-                dotnet_bool(battery.battery_saver)
+                bool_text(battery.battery_saver)
             );
         }
         None => text.push_str("배터리 없음\n"),
@@ -377,7 +374,7 @@ fn summary(usage: &UsageStore, settings: &Settings, snapshot: Option<&SystemSnap
         let _ = writeln!(text, "  {} ({}, {}개) {}%", process.name, process.key, process.process_count, fixed(process.cpu_percent, 1));
     }
 
-    // Rust판에만 있는 부분: 알림 영역 아이콘이 보여줄 값과 도구 설명(아이콘 숫자를 C#판과 맞춰 보는 데 쓴다)
+    // 알림 영역 아이콘이 보여줄 값과 도구 설명
     text.push('\n');
     text.push_str("[알림 영역]\n");
     let headline = usage.headline(|id| settings.is_enabled(id)).map(|(_, window)| format!("{}%", round_away(window.used_percent)));
@@ -395,8 +392,8 @@ fn one_decimal(value: f64) -> String {
     text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
 }
 
-/// C#판 요약과 같은 글자(True·False).
-fn dotnet_bool(value: bool) -> &'static str {
+/// 요약 파일에 쓰는 글자(True·False).
+fn bool_text(value: bool) -> &'static str {
     if value { "True" } else { "False" }
 }
 
@@ -425,7 +422,7 @@ fn glass_corners_stay_transparent_at_desktop_scales() {
         ..Default::default()
     };
     let data = IslandData { settings: &settings, modules: &modules, usage: &Default::default(),
-        snapshot: Some(&snapshot), history: &Default::default(), now: 0 };
+        snapshot: Some(&snapshot), history: &Default::default(), hotkey_failed: false, now: 0 };
     for scale in [1.0, 1.25, 1.5, 2.0] {
         for still in [Still::Compact, Still::Flash(Flash::usage(true, "테스트".into())), Still::Expanded(Tab::System)] {
             let expanded = matches!(still, Still::Expanded(_));

@@ -78,6 +78,13 @@ impl UsageAlertPlanner {
         }
         alerts
     }
+
+    /// 보여주지 못한 한도 알림을 되돌린다: 다음 조회 때도 기준을 넘어 있으면 다시 알린다(리셋 알림은 되돌리지 않는다).
+    pub fn forget(&mut self, alerts: &[UsageAlert]) {
+        for alert in alerts {
+            self.notified_level.remove(&alert.id);
+        }
+    }
 }
 
 /// 알림 제목 앞의 서비스 이름. Gemini 할당량은 실제로 읽은 곳("Antigravity" 또는 "Gemini CLI")을 붙인다
@@ -121,6 +128,25 @@ mod tests {
         let next = reset + 5 * HOUR;
         assert_eq!(titles(&planner.handle(&at(2.0, next), settings, now())), ["Claude Code 5시간 한도가 리셋됐어요"]);
         assert_eq!(planner.handle(&at(90.0, next), settings, now()).len(), 1, "새 주기의 주의 알림");
+    }
+
+    #[test]
+    fn undelivered_alerts_are_sent_again() {
+        let mut planner = UsageAlertPlanner::default();
+        let settings = AlertSettings { enabled: true, warn_percent: 80, critical_percent: 95, reset_alerts: false };
+        let reset = now() + 2 * HOUR;
+        let at = |percent: f64| snapshot(ProviderId::Claude, "Claude", vec![UsageWindow::new("five_hour", "5시간", percent, Some(reset))]);
+
+        let warn = planner.handle(&at(85.0), settings, now());
+        assert_eq!(warn.len(), 1);
+        planner.forget(&warn);
+        assert_eq!(planner.handle(&at(85.0), settings, now()), warn, "보여주지 못했으면 다음 조회 때 다시");
+        assert!(planner.handle(&at(86.0), settings, now()).is_empty(), "보여준 뒤에는 한 번만");
+
+        // 위험 알림을 못 보여줬어도 다음에는 위험으로 다시 알린다
+        let critical = planner.handle(&at(96.0), settings, now());
+        planner.forget(&critical);
+        assert_eq!(planner.handle(&at(96.0), settings, now()), critical);
     }
 
     #[test]

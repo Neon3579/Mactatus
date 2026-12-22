@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 const RT_VERSION: u16 = 16;
 const RT_MANIFEST: u16 = 24;
-/// 언어 중립(C#판 실행 파일과 같음)
+/// 언어 중립
 const LANGUAGE_NEUTRAL: u16 = 0;
 
 fn main() {

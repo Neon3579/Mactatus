@@ -9,7 +9,7 @@ use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, ILFree, KF_FLAG_DEFAULT, SHCreateShellItemArrayFromIDLists,
+    BHID_DataObject, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, ILFree, KF_FLAG_DEFAULT, SHCreateShellItemArrayFromIDLists,
     SHDoDragDrop, SHFILEOPSTRUCTW, SHFileOperationW, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -274,22 +274,26 @@ pub fn reveal(path: &str) {
     }
 }
 
-/// 휴지통으로 보낸다(되살릴 수 있다). 보냈으면 true.
-pub fn recycle(path: &str) -> bool {
+/// 휴지통으로 보낸다(되살릴 수 있다). 휴지통에 넣을 수 없는 파일(네트워크 드라이브, 휴지통보다 큰 파일 등)이면
+/// Windows가 완전히 지울지 묻고, 보내지 못하면 이유를 보여준다(`owner` 위에 뜬다).
+/// 그 창이 떠 있는 동안에도 메시지가 돌므로, 앱 상태를 빌린 채 부르면 안 된다.
+pub fn recycle(owner: HWND, path: &str) {
     // 끝에 빈 글자가 두 개 있어야 한다
     let mut from = wide(path);
     from.push(0);
     let mut operation = SHFILEOPSTRUCTW {
+        hwnd: owner,
         wFunc: FO_DELETE,
         pFrom: PCWSTR(from.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        // NOCONFIRMATION만 있으면 휴지통에 못 넣는 파일을 묻지 않고 완전히 지운다. WANTNUKEWARNING이 그때만 묻게 한다
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT).0 as u16,
         ..Default::default()
     };
-    let ok = unsafe { SHFileOperationW(&mut operation) } == 0 && !operation.fAnyOperationsAborted.as_bool();
-    if !ok {
-        log::error("shell", "휴지통으로 보내지 못했어요.");
+    let result = unsafe { SHFileOperationW(&mut operation) };
+    // 묻는 창에서 그만둔 것은 실패가 아니다
+    if result != 0 && !operation.fAnyOperationsAborted.as_bool() {
+        log::error("shell", &format!("휴지통으로 보내지 못했어요: 0x{result:X}"));
     }
-    ok
 }
 
 /// 파일들을 다른 앱에 넘기는 자료(끌기·복사).

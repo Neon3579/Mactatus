@@ -1,0 +1,161 @@
+# 커밋을 올릴 때마다 GitHub가 실제 Windows와 macOS에서 두 앱을 테스트하고 빌드한다.
+# 결과는 커밋 옆의 ✓·✕ 표시와 저장소의 Actions 탭에서 본다. 그 실행 화면 맨 아래 Artifacts에서 화면 그림(PNG)을 받을 수 있다.
+name: 자동 검사
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 같은 브랜치에 새 커밋이 올라오면 앞의 검사는 멈춘다(main은 끝까지 돈다)
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  windows:
+    name: Windows (Rust)
+    # 이 저장소의 브랜치는 push에서 이미 검사한다. 풀 리퀘스트는 다른 사람의 저장소(fork)에서 온 것만 검사한다
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+      # build.cmd·test.cmd와 같은 값(다르면 cargo가 처음부터 다시 만든다)
+      RUSTFLAGS: -C link-self-contained=yes
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Rust 설치
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy --no-self-update
+          rustc --version
+
+      - name: 테스트
+        shell: cmd
+        run: call test.cmd --locked
+
+      # 창을 실제로 띄우거나 성능 카운터를 읽는 테스트(평소의 cargo test에서는 건너뛴다).
+      # native_island_transitions는 뺀다: 배경 흐림을 화면에서 확인하는데 이 러너의 Windows는 흐림 대신 단색을 그린다
+      - name: 창 테스트
+        shell: cmd
+        run: call test.cmd --locked -- --ignored --test-threads=1 native_island_guide settings_reopens scalar_counters
+
+      - name: 코드 경고 검사(clippy)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: 앱 만들기
+        shell: cmd
+        run: call build.cmd
+
+      - name: 화면 그려 보기(--snapshot)
+        run: |
+          $app = Start-Process build\Mactatus\Mactatus.exe -ArgumentList '--snapshot', 'snapshots' -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(120000)) { $app.Kill(); throw '스냅숏이 2분 안에 끝나지 않았어요.' }
+          if ($app.ExitCode -ne 0) { throw "스냅숏을 만들지 못했어요(종료 코드 $($app.ExitCode))." }
+          Get-Content snapshots\summary.txt
+
+      - name: 켜고 끄기
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Check -Name Keyboard -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
+          function Save-Screen($name) {
+            $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
+            $bitmap.Save("$PWD\snapshots\$name")
+          }
+          # 처음 켜면 사용 안내가 펼쳐지고, 단축키(Ctrl+Alt+I)로 접으면 설정 파일이 생겨 다음부터 뜨지 않는다
+          $settings = "$env:APPDATA\Mactatus\settings.json"
+          $app = Start-Process build\Mactatus\Mactatus.exe -PassThru
+          $null = $app.Handle
+          Start-Sleep -Seconds 6
+          Save-Screen 'screen-guide.png'
+          if (Test-Path $settings) { throw '사용 안내를 닫기 전에 설정 파일이 생겼어요.' }
+          foreach ($key in 0x11, 0x12, 0x49) { [Check.Keyboard]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+          foreach ($key in 0x49, 0x12, 0x11) { [Check.Keyboard]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+          Start-Sleep -Seconds 8
+          Save-Screen 'screen-start.png'
+          if (-not (Test-Path $settings)) { throw '사용 안내가 뜨지 않았거나 단축키로 접히지 않았어요.' }
+          # 아일랜드 창이 떠 있는지 보면서 CPU·메모리를 잰다
+          .\measure.ps1 -Seconds 20 -CheckIsland | Format-List
+          # 한 번 더 실행하면 켜져 있는 앱이 아일랜드를 펼친다
+          Start-Process build\Mactatus\Mactatus.exe -Wait
+          Start-Sleep -Seconds 3
+          Save-Screen 'screen-open.png'
+          taskkill /pid $app.Id
+          if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
+          if ($app.ExitCode -ne 0) { throw "앱이 비정상으로 꺼졌어요(종료 코드 $($app.ExitCode))." }
+
+      - name: 화면 그림 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-screens
+          path: windows/snapshots
+          if-no-files-found: ignore
+
+  macos:
+    name: macOS (Swift)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    # 앱이 지원하는 가장 낮은 버전(macOS 26). Apple Silicon 러너(macos-26, macOS 27의 xcode-27)는 GitHub에 자리가 모자라
+    # 15분을 기다려도 배정받지 못할 때가 있어서 바로 배정되는 Intel 러너를 쓴다
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 테스트
+        run: |
+          sw_vers -productVersion
+          swift --version
+          swift test
+
+      - name: 앱 만들기
+        run: scripts/build.sh release
+
+      - name: 화면 그려 보기(--snapshot)
+        timeout-minutes: 3
+        run: |
+          # 이 러너의 아이콘 서비스는 가상 그래픽 장치에서 계속 죽어서, 앱 아이콘을 달라고 하면 끝없이 기다린다. 내려 두면 기본 아이콘이 바로 온다
+          launchctl bootout "gui/$(id -u)/com.apple.iconservices.iconservicesagent" || true
+          mkdir -p snapshots
+          build/Mactatus.app/Contents/MacOS/Mactatus --snapshot "$PWD/snapshots" &
+          app=$!
+          for _ in $(seq 60); do
+            kill -0 $app 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $app 2>/dev/null; then
+            echo "1분이 지나도 끝나지 않았다. 멈춘 자리:"
+            sudo sample $app 3 -file sample.txt > /dev/null || true
+            sed '/^Binary Images/,$d' sample.txt
+            kill -9 $app
+            exit 1
+          fi
+          wait $app
+          ls -l snapshots
+          test -s snapshots/usage-popover-light.png
+          test -s snapshots/notch-expanded-dark.png
+
+      - name: 화면 그림 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-screens
+          path: snapshots
+          if-no-files-found: ignore

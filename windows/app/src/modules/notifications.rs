@@ -512,7 +512,7 @@ impl Reader {
         let app = info.as_ref().and_then(|info| info.DisplayInfo().ok()).and_then(|display| display.DisplayName().ok()).map(|name| name.to_string());
         let app_id = info.as_ref().and_then(|info| info.AppUserModelId().ok()).map(|id| id.to_string()).unwrap_or_default();
         let app = app.filter(|name| !name.is_empty()).unwrap_or_else(|| mactatus_core::island::media::app_name(&app_id));
-        // Mactatus가 보낸 알림(한도 알림)은 이미 아일랜드에 보였다
+        // Mactatus가 보낸 알림(아일랜드에 띄울 수 없어서 Windows로 보낸 한도 알림)은 되돌려 띄우지 않는다
         if app.eq_ignore_ascii_case("Mactatus") || app_id.to_ascii_lowercase().contains("mactatus") {
             return None;
         }

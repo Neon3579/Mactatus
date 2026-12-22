@@ -1,5 +1,5 @@
 //! 비공식: ChatGPT 백엔드 사용량 API(`chatgpt.com/backend-api/wham/usage`)와 `codex app-server` JSON-RPC 응답.
-//! macOS 27.0.1 · codex 0.159에서 확인한 형식을 그대로 쓴다(C#판과 같은 규칙).
+//! macOS 27.0.1 · codex 0.159에서 확인한 형식을 그대로 쓴다.
 
 use super::format::{epoch_date, plan_name, window_title};
 use super::{ProviderId, UsageIssue, UsageSnapshot, UsageWindow};

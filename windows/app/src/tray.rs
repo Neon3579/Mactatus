@@ -83,17 +83,16 @@ impl TrayIcon {
     }
 
     /// 알림(Windows 10·11에서는 알림 센터 알림으로 뜬다). 방해 금지 시간에는 조용히 넘어간다.
-    pub fn show_balloon(&self, title: &str, text: &str, warning: bool) {
+    /// Windows에 넘겼으면 true, 아이콘이 없거나 넘기지 못했으면 false.
+    pub fn show_balloon(&self, title: &str, text: &str, warning: bool) -> bool {
         if !self.added {
-            return;
+            return false;
         }
         let mut data = self.data(NIF_INFO);
         copy(title, &mut data.szInfoTitle);
         copy(text, &mut data.szInfo);
         data.dwInfoFlags = (if warning { NIIF_WARNING } else { NIIF_INFO }) | NIIF_RESPECT_QUIET_TIME;
-        unsafe {
-            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
-        }
+        unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) }.as_bool()
     }
 
     /// 이 아이콘의 콜백. `event`는 lParam의 아래 16비트, (x, y)는 wParam에 담긴 화면 좌표.

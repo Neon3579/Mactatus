@@ -47,7 +47,7 @@ use crate::tray_icons::IconPainter;
 use crate::usage::Fetchers;
 use crate::win::own;
 
-/// 메시지 창 제목. 두 번째로 실행된 Mactatus가 이 이름으로 찾는다(C#판과 같은 이름).
+/// 메시지 창 제목. 두 번째로 실행된 Mactatus가 이 이름으로 찾는다(옛 버전도 같은 이름을 쓴다).
 const WINDOW_TITLE: PCWSTR = w!("Mactatus.MessageWindow");
 const WINDOW_CLASS: PCWSTR = w!("Mactatus.MessageWindow");
 const INSTANCE_NAME: PCWSTR = w!("Local\\Mactatus.Windows.Instance");
@@ -326,13 +326,23 @@ unsafe extern "system" fn island_wndproc(hwnd: HWND, message: u32, wparam: WPARA
                 return LRESULT(0);
             };
             let command = show_menu(owner, x, y, true, &items);
+            let item = match (command, target) {
+                (Some(command), Some(target)) if command >= MENU_ITEM_BASE => Some((target, command - MENU_ITEM_BASE)),
+                _ => None,
+            };
+            // 휴지통으로 보내기는 Windows가 확인 창을 띄울 수 있어서, 메뉴가 아직 열린 것으로 두고 앱 상태를 놓은 채 한다
+            if let Some((target, command)) = item
+                && let Some(path) = with_app(|app| app.modules.recycle_path(target, command as u32)).flatten()
+            {
+                crate::shell::recycle(hwnd, &path);
+            }
             with_app(|app| {
                 if let Some(island) = app.island.as_mut() {
                     island.menu_closed(owner);
                 }
-                match (command, target) {
-                    (Some(command), Some(target)) if command >= MENU_ITEM_BASE => app.item_menu_command(target, command - MENU_ITEM_BASE),
-                    (Some(command), _) => app.menu_command(command),
+                match (command, item) {
+                    (_, Some((target, command))) => app.item_menu_command(target, command),
+                    (Some(command), None) => app.menu_command(command),
                     _ => {}
                 }
             });
@@ -558,6 +568,9 @@ impl App {
             }
             self.update_metrics_visibility();
             self.update_hotkey();
+            if self.settings.is_first_run() {
+                self.show_guide();
+            }
         }
         unsafe {
             self.session_registered = WTSRegisterSessionNotification(self.hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
@@ -678,6 +691,7 @@ impl App {
             snapshot: self.metrics.latest.as_ref(),
             history: &self.metrics.history,
             modules: &self.modules,
+            hotkey_failed: self.hotkey_failed,
             now: time::now_ms(),
         };
         let result = action(island, &self.gfx, &data);
@@ -685,6 +699,11 @@ impl App {
             self.island_command(command);
         }
         Some(result)
+    }
+
+    /// 사용 안내를 펼친다(처음 켰을 때 · 설정 → 일반).
+    fn show_guide(&mut self) {
+        self.island_call(|island, gfx, data| island.show_guide(gfx, data));
     }
 
     /// 아일랜드 창의 메시지.
@@ -717,7 +736,7 @@ impl App {
                     Some(Tab::Notifications | Tab::Bluetooth) => Page::Notifications,
                     Some(Tab::Clipboard) => Page::Clipboard,
                     Some(Tab::Downloads | Tab::FileTray | Tab::Screenshots | Tab::Media) => Page::Files,
-                    None => Page::Island,
+                    Some(Tab::Guide) | None => Page::Island,
                 };
                 self.open_settings(Some(page));
             }
@@ -757,6 +776,7 @@ impl App {
                     self.refresh(false);
                 }
             }
+            island::Command::GuideClosed => self.settings.finish_first_run(),
             island::Command::VisibilityChanged => self.update_metrics_visibility(),
         }
     }
@@ -839,6 +859,7 @@ impl App {
                 s.island_opacity = defaults.island_opacity;
             }),
             Request::Button(RowId::OpenStartupApps) => crate::autostart::open_startup_settings(),
+            Request::Button(RowId::Guide) => self.show_guide(),
             Request::Button(RowId::OpenNotificationSettings) => crate::shell::open_uri("ms-settings:notifications"),
             Request::Button(_) => {}
             Request::Hotkey(hotkey) => self.change_settings(|settings| settings.island_hotkey = hotkey),
@@ -1074,10 +1095,9 @@ impl App {
     }
 
     /// 한도 알림. 리셋 알림만 있으면 정보, 한도 알림이 있으면 경고 아이콘.
-    /// 아일랜드에 잠깐 보여주고, 알림 영역 아이콘이 있으면 Windows 알림도 보낸다.
+    /// 아일랜드에 잠깐 보여주고, 아일랜드에 띄울 수 없으면(꺼짐·전체 화면·이미 펼침·자동 알림 끔) Windows 알림으로 보낸다.
     fn send_alerts(&mut self, snapshot: &UsageSnapshot) {
-        let settings = self.settings.get();
-        let alerts = self.alerts.handle(snapshot, settings.alerts(), time::now_ms());
+        let alerts = self.alerts.handle(snapshot, self.settings.get().alerts(), time::now_ms());
         if alerts.is_empty() {
             return;
         }
@@ -1086,13 +1106,14 @@ impl App {
             [alert] => (alert.title.clone(), alert.body.clone()),
             _ => (format!("한도 알림 {}개", alerts.len()), alerts.iter().map(|alert| alert.title.as_str()).collect::<Vec<_>>().join("\n")),
         };
-        // 아일랜드가 보이면 아일랜드에만, 아니면(꺼짐·전체 화면) Windows 알림으로
-        let island_visible = self.island.as_ref().is_some_and(|island| !island.is_hidden());
-        if island_visible {
-            self.island_call(|island, gfx, data| island.flash(gfx, data, Flash::usage(warning, title)));
-        } else if settings.usage_icon_enabled {
-            // 방해 금지 중에는 Windows가 조용히 넘긴다
-            self.usage_icon.show_balloon(&title, &body, warning);
+        let flash = Flash::usage(warning, title.clone());
+        let shown = self.island_call(|island, gfx, data| island.flash(gfx, data, flash)).unwrap_or(false)
+            // 사용량 아이콘을 꺼 두었으면 시스템 아이콘으로 보낸다(방해 금지 중에는 Windows가 조용히 넘긴다)
+            || self.usage_icon.show_balloon(&title, &body, warning)
+            || self.system_icon.show_balloon(&title, &body, warning);
+        if !shown {
+            // 보여줄 곳이 없으면 알린 것으로 치지 않고 다음 조회 때 다시 알린다
+            self.alerts.forget(&alerts);
         }
     }
 

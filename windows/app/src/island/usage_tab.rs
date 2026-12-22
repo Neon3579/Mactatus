@@ -1,4 +1,4 @@
-//! AI 사용량 탭: 서비스별 카드를 가로로(C#판 UsageIslandView와 같은 내용·배치).
+//! AI 사용량 탭: 서비스별 카드를 가로로 놓는다.
 
 use mactatus_core::fmt::round_away;
 use mactatus_core::time;
@@ -24,8 +24,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     // 제목 줄: AI 사용량 · 업데이트 시각 | 새로 고침
     let refresh = Rect::new(x + width - 32.0, y, 32.0, HEADER_HEIGHT);
     heading(ui, "AI 사용량", updated_text(data).as_deref(), x, y, refresh.x - x - 8.0, HEADER_HEIGHT);
-    ui.subtle_button(refresh, Target::Refresh, "지금 새로 고침", false);
-    ui.glyph(GLYPH_REFRESH, refresh, 14.0, palette.text);
+    ui.icon_button(refresh, Target::Refresh, GLYPH_REFRESH, 14.0, "지금 새로 고침");
     let mut bottom = y + HEADER_HEIGHT + 8.0;
 
     let providers = data.usage.visible_providers(|id| data.settings.is_enabled(id));

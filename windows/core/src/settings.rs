@@ -52,7 +52,7 @@ pub struct Settings {
     pub system_icon_style: SystemIconStyle,
     /// 펼침에 보여줄 CPU 상위 프로그램 수(0이면 숨김)
     pub process_count: i32,
-    /// AI 사용량 아이콘을 알림 영역에 보일지(한도 알림 풍선도 이 아이콘으로 보낸다)
+    /// AI 사용량 아이콘을 알림 영역에 보일지(아일랜드에 띄울 수 없는 한도 알림도 이 아이콘으로 보낸다)
     pub usage_icon_enabled: bool,
     /// 화면 위쪽 가운데의 다이나믹 아일랜드를 띄울지
     pub island_enabled: bool,
@@ -336,6 +336,8 @@ impl Settings {
 pub struct SettingsFile {
     path: Option<PathBuf>,
     data: Settings,
+    /// 설정 파일이 아직 없음
+    first_run: bool,
 }
 
 impl SettingsFile {
@@ -353,16 +355,28 @@ impl SettingsFile {
             }),
             None => Settings::default(),
         };
-        SettingsFile { path: Some(path.to_owned()), data }
+        SettingsFile { path: Some(path.to_owned()), data, first_run: !path.exists() }
     }
 
     /// 저장하지 않는 설정(스냅숏 모드용).
     pub fn in_memory() -> SettingsFile {
-        SettingsFile { path: None, data: Settings::default() }
+        SettingsFile { path: None, data: Settings::default(), first_run: false }
     }
 
     pub fn get(&self) -> &Settings {
         &self.data
+    }
+
+    /// 처음 켰는지(설정 파일이 아직 없음). 파일이 있는데 깨졌거나 못 읽은 것은 처음이 아니다.
+    pub fn is_first_run(&self) -> bool {
+        self.first_run
+    }
+
+    /// 사용 안내를 닫음: 다음부터 처음 켠 것으로 보지 않게 지금 설정을 저장한다.
+    pub fn finish_first_run(&mut self) {
+        if self.first_run {
+            self.save();
+        }
     }
 
     /// 바꾸고(범위 안으로 바로잡은 뒤) 저장한다. 값이 바뀌었으면 이전 설정을 돌려준다.
@@ -378,7 +392,8 @@ impl SettingsFile {
         Some(previous)
     }
 
-    fn save(&self) {
+    fn save(&mut self) {
+        self.first_run = false;
         let Some(path) = &self.path else { return };
         if let Err(error) = crate::paths::write_atomic(path, self.data.to_json().as_bytes()) {
             crate::log::error("settings", &format!("설정을 저장하지 못했어요: {:?}", error.kind()));
@@ -417,6 +432,33 @@ mod tests {
             assert_eq!(settings.island_raise_seconds, 5);
             assert!(settings.notifications_enabled, "Windows 알림 보이기");
             assert!(!path.exists(), "바꾸기 전에는 파일을 만들지 않음");
+        });
+    }
+
+    #[test]
+    fn first_run_ends_when_the_file_is_written() {
+        with_folder(|path| {
+            // 안내를 닫지 않고 끝내면 다음에도 처음으로 본다
+            assert!(SettingsFile::load(&path).is_first_run());
+            let mut file = SettingsFile::load(&path);
+            assert!(file.is_first_run());
+            file.finish_first_run();
+            assert!(!file.is_first_run());
+            let reloaded = SettingsFile::load(&path);
+            assert!(!reloaded.is_first_run());
+            assert_eq!(reloaded.get(), &Settings::default(), "기본값 그대로 저장");
+        });
+        with_folder(|path| {
+            let mut file = SettingsFile::load(&path);
+            assert!(file.update(|s| s.refresh_minutes = 10).is_some());
+            assert!(!file.is_first_run(), "설정을 바꿔도 처음이 끝남");
+        });
+        with_folder(|path| {
+            std::fs::write(&path, "{ 깨진 파일").unwrap();
+            let mut file = SettingsFile::load(&path);
+            assert!(!file.is_first_run(), "깨진 파일은 처음이 아님");
+            file.finish_first_run();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ 깨진 파일", "안내 때문에 덮어쓰지 않음");
         });
     }
 

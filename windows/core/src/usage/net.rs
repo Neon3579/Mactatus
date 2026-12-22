@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn form_bodies_escape_like_dotnet() {
+    fn form_bodies_are_percent_encoded() {
         assert_eq!(form_body(&[("grant_type", "refresh_token"), ("a b", "x/y+z=~")]), "grant_type=refresh_token&a+b=x%2Fy%2Bz%3D~");
         assert_eq!(form_body(&[("k", "가")]), "k=%EA%B0%80", "UTF-8");
     }

@@ -1,6 +1,6 @@
 //! 비공식: `NtQuerySystemInformation(SystemProcessInformation = 5)` 결과의 프로세스별 CPU 시간.
 //! UserTime(0x28)·KernelTime(0x30)은 공식 문서에서 "Reserved1"로 가려진 자리라 64비트 Windows 10·11의 알려진 배치를 쓴다.
-//! 읽은 값이 이상하면 프로세스 목록만 비게 된다(C#판과 같은 규칙).
+//! 읽은 값이 이상하면 프로세스 목록만 비게 된다.
 
 use std::collections::HashMap;
 

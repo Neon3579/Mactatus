@@ -60,6 +60,7 @@ impl Page {
 pub enum RowId {
     Autostart,
     OpenStartupApps,
+    Guide,
     Privacy,
     Version,
     Claude,
@@ -161,7 +162,7 @@ pub struct Environment {
     pub autostart: bool,
     /// 등록돼 있지만 사용자가 시작 프로그램 목록에서 꺼 둠
     pub autostart_blocked: bool,
-    /// 다른 위치의 Mactatus(C#판·옛 빌드)가 등록돼 있음
+    /// 다른 위치의 Mactatus(옛 빌드)가 등록돼 있음
     pub autostart_elsewhere: bool,
     /// 방금 등록·해제하지 못함
     pub autostart_failed: bool,
@@ -373,6 +374,7 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         RowId::IslandAlerts => island && settings.island_hotzone,
         RowId::Preview | RowId::NotificationsQuietMode => island && settings.island_hotzone && settings.island_alerts && settings.notifications_enabled,
         RowId::Hotzone | RowId::SummaryPreset | RowId::Summary(_) | RowId::SummaryPeriod(_) | RowId::Rings | RowId::Colors
+        | RowId::Guide
         | RowId::HoverExpand
         | RowId::HideInFullScreen
         | RowId::OnDesktop
@@ -479,6 +481,7 @@ fn general(page: &mut Builder, environment: &Environment) {
     } else if environment.autostart && environment.autostart_elsewhere {
         page.items.push(Item::Notice("다른 위치의 Mactatus가 등록돼 있어요. 껐다가 다시 켜면 이 Mactatus로 바뀌어요.".to_owned()));
     }
+    page.row(RowId::Guide, "사용 안내", Some("다이나믹 아일랜드를 여는 방법을 다시 볼 수 있어요."), Control::Button("보기"), false);
 
     page.section("개인정보");
     page.row(
@@ -511,7 +514,7 @@ fn usage(page: &mut Builder) {
     page.toggle(
         RowId::Alerts,
         "한도 알림",
-        Some("정한 비율을 넘으면 다이나믹 아일랜드에 잠깐 보여줘요. 아일랜드가 숨어 있으면 Windows 알림으로 보내요."),
+        Some("정한 비율을 넘으면 다이나믹 아일랜드에 잠깐 보여줘요. 아일랜드에 띄울 수 없으면 Windows 알림으로 보내요."),
     );
     page.choice(RowId::WarnPercent, "주의", None, true);
     page.choice(RowId::CriticalPercent, "위험", None, true);
@@ -667,7 +670,7 @@ mod tests {
             }
         }
         // 시작 프로그램 열기는 꺼져 있을 때만 보인다
-        assert_eq!(seen.len(), 54);
+        assert_eq!(seen.len(), 55);
     }
 
     #[test]
