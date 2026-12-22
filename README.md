@@ -1,10 +1,29 @@
 # Mactatus
 
+[![자동 검사](https://github.com/Neon3579/Mactatus/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Neon3579/Mactatus/actions/workflows/check.yml)
+
 [EN](#en) · [KR](#kr) · [Releases](https://github.com/Neon3579/Mactatus/releases)
 
 ## EN
 
-Mactatus shows system activity and AI usage limits at a glance. This repository contains the macOS app and its Windows port. The Windows build has a Korean interface.
+Mactatus keeps AI usage limits (Claude Code, Codex, Gemini or Antigravity) and system activity in view, and adds music controls, downloads, screenshots, clipboard history, a file tray and Bluetooth devices. On macOS it lives in the menu bar and the notch. On Windows everything sits in one island at the top of the screen. The interface of both apps is in Korean.
+
+### macOS 26 or later
+
+There is no prebuilt macOS app. Install Xcode 26 or later, then build and open it from source:
+
+```bash
+git clone https://github.com/Neon3579/Mactatus.git
+```
+
+```bash
+cd Mactatus && scripts/run.sh
+```
+
+- **AI usage** and **system** icons in the menu bar show the limits closest to running out and CPU, memory, GPU, disk, network and battery. Click one for details.
+- The **drawer (⌄)** lists the menu bar icons of other apps, including icons you turned off in System Settings → Menu Bar, and opens them. It needs the Accessibility permission.
+- The **notch** holds music, Bluetooth, downloads, the file tray, screenshots and clipboard history (⌘⇧V). It appears only on the built-in display of a Mac with a notch.
+- Without an Apple Development certificate the build is signed ad hoc, and macOS asks for the Accessibility permission again after every build.
 
 ### Windows 11 x64
 
@@ -12,32 +31,53 @@ Mactatus shows system activity and AI usage limits at a glance. This repository 
 2. Press **Ctrl+Alt+I** to open the island. Click outside to collapse it. Right-click a tray icon and choose **설정** to customize the summary, tabs and theme.
 3. Open the notification tab and allow access when prompted. You can hide message previews while keeping the app name visible.
 
-### Optional local registration
+The EXE is unsigned. For build instructions, all features and the optional registration for real-time notification events (`register-identity.cmd`), see the [Windows guide](windows/README.md#en).
 
-For real-time Windows notification events, run `register-identity.cmd` beside the EXE. Keep `register-identity.ps1` and `app\identity` in place. The app runs without registration.
+### Privacy
 
-- With Developer Mode enabled, the script registers the manifest directly.
-- Otherwise, the Windows SDK tools MakeAppx and SignTool are required. The script signs a sparse package locally. Adding the certificate to the computer’s Trusted People store may require administrator rights. The EXE is unsigned.
-- Before moving or deleting the folder, run `register-identity.cmd -Uninstall` from Command Prompt in that folder. Use administrator rights to remove machine-wide certificate trust. Add `-NoRestart` to skip restarting Mactatus.
+- Sign-in tokens for the AI services are read from the files and keychain entries their own tools created. They stay in memory and go only to the official servers of each service.
+- Clipboard history stays on your computer. Items that password managers mark as private are not saved.
+- No telemetry. The usage endpoints are unofficial and can stop working at any time.
 
-For build instructions, see the [Windows guide](https://github.com/Neon3579/Mactatus/blob/v0.2.1/windows/README.md#en). To build the macOS app from source, run `scripts/build.sh release` on macOS.
+### License
+
+[MIT with a non-commercial condition](LICENSE). You may use, change and share Mactatus for free as long as it is not for commercial purposes. Selling it or using it in a paid product or service requires permission. Parts made by others keep their own licenses, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## KR
 
-Mactatus는 시스템 상태와 AI 사용 한도를 한눈에 보여 줍니다. 이 저장소에는 macOS 앱과 Windows 버전이 함께 있습니다. Windows 앱의 화면 언어는 한국어입니다.
+Mactatus는 AI 사용 한도(Claude Code·Codex·Gemini 또는 Antigravity)와 시스템 상태를 한눈에 보여 주고, 음악·다운로드·스크린샷·클립보드 기록·파일 트레이·블루투스 기기를 가까이 둡니다. macOS에서는 메뉴바와 노치에, Windows에서는 화면 위쪽의 다이나믹 아일랜드 하나에 모여 있습니다. 두 앱 모두 화면 언어는 한국어입니다.
 
-### Windows 11 x64 시작하기
+### macOS 26 이상
+
+macOS용 실행 파일은 따로 올리지 않습니다. Xcode 26 이상을 설치한 뒤 소스에서 빌드하세요.
+
+```bash
+git clone https://github.com/Neon3579/Mactatus.git
+```
+
+```bash
+cd Mactatus && scripts/run.sh
+```
+
+- 메뉴바의 **AI 사용량**·**시스템** 아이콘: 가장 빠듯한 한도와 CPU·메모리·GPU·디스크·네트워크·배터리를 보여 줍니다. 누르면 자세히 보입니다.
+- **서랍(⌄)**: 다른 앱의 메뉴바 아이콘을 모아 보여 주고, 시스템 설정 → 메뉴 막대에서 꺼 둔 아이콘도 눌러 열 수 있습니다. 손쉬운 사용 권한이 필요합니다.
+- **노치**: 음악·블루투스·다운로드·파일 트레이·스크린샷·클립보드 기록(⌘⇧V). 노치가 있는 맥의 내장 화면에서만 보입니다.
+- Apple Development 인증서가 없으면 임시 서명으로 만들어지고, 빌드할 때마다 손쉬운 사용 권한을 다시 켜야 합니다.
+
+### Windows 11 x64
 
 1. [릴리즈](https://github.com/Neon3579/Mactatus/releases)에서 **Windows x64 ZIP**을 받으세요. 계속 사용할 폴더에 전체 압축을 풀고 `Mactatus.exe`를 실행하세요.
 2. **Ctrl+Alt+I**로 아일랜드를 열고 바깥을 클릭해 접으세요. 알림 영역 아이콘을 우클릭한 뒤 **설정**에서 요약 항목과 탭, 테마를 바꿀 수 있습니다.
 3. 알림 탭을 열고 Windows가 요청하면 알림 접근을 허용하세요. 미리보기를 끄면 메시지 내용은 가리고 앱 이름만 표시합니다.
 
-### 로컬 인증 및 패키지 등록 (선택)
+EXE는 서명되지 않았습니다. 빌드 방법과 전체 기능, 알림을 실시간으로 받기 위한 등록(선택, `register-identity.cmd`)은 [Windows 가이드](windows/README.md#kr)에 있습니다.
 
-Windows 알림 이벤트를 실시간으로 받으려면 EXE 옆의 `register-identity.cmd`를 실행하세요. `register-identity.ps1`과 `app\identity` 폴더는 그대로 두세요. 등록 없이도 앱을 사용할 수 있습니다.
+### 개인정보
 
-- 개발자 모드에서는 매니페스트를 직접 등록합니다.
-- 개발자 모드가 꺼져 있으면 Windows SDK의 MakeAppx와 SignTool이 필요합니다. 스크립트는 로컬에서 외부 위치 패키지에 서명합니다. 컴퓨터의 신뢰할 수 있는 사용자 저장소에 인증서를 추가할 때 관리자 권한이 필요할 수 있습니다. EXE는 서명되지 않았습니다.
-- 폴더를 옮기거나 지우기 전에 해당 폴더의 명령 프롬프트에서 `register-identity.cmd -Uninstall`을 실행하세요. 컴퓨터에 등록된 인증서까지 제거하려면 관리자 권한으로 실행하세요. `-NoRestart`를 추가하면 앱 재시작을 건너뜁니다.
+- AI 서비스의 로그인 토큰은 각 서비스의 도구가 만들어 둔 파일과 키체인에서 읽습니다. 메모리에서만 쓰고 해당 서비스의 공식 서버로만 보냅니다.
+- 클립보드 기록은 그 컴퓨터에만 저장합니다. 비밀번호 관리자가 비공개로 표시한 항목은 저장하지 않습니다.
+- 사용 정보를 수집하거나 보내지 않습니다. 사용량 조회는 비공식 경로라 언제든 막힐 수 있습니다.
 
-빌드 방법과 기능 설명은 [Windows 가이드](https://github.com/Neon3579/Mactatus/blob/v0.2.1/windows/README.md#kr)에서 확인하세요. macOS 앱은 macOS에서 `scripts/build.sh release`로 빌드합니다.
+### 라이선스
+
+[MIT에 비상업 조건을 붙인 라이선스](LICENSE)입니다. 상업적인 목적이 아니면 자유롭게 쓰고, 고치고, 나눌 수 있습니다. 팔거나 유료 제품·서비스에 쓰려면 허락이 필요합니다. 다른 사람이 만든 부분은 각자의 라이선스를 따르며 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)에 적었습니다.

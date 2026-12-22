@@ -1,13 +1,13 @@
 # Mactatus 계획서
 
-> 개인용 macOS 메뉴바 · 노치 허브 앱(①·②는 Windows 알림 영역 버전도 있음 → 12장) · 최종 수정 2026-12-20
+> 혼자 쓰려고 만드는 macOS 메뉴바 · 노치 허브 앱(Windows 버전 → 12장). 저장소는 공개, 라이선스는 MIT(비상업) · 최종 수정 2026-12-22
 
 ---
 
 ## 0. 개발 환경
 
 - **기기:** MacBook Air M2 (Mac14,2), 노치 있음
-- **OS·도구:** macOS 27.0.1, Xcode 26.6, Swift 6.3
+- **OS·도구:** macOS 27, Xcode 27.0, Swift 6.4(0단계 검증 때는 Xcode 26.6, Swift 6.3)
 - **AI CLI:** `claude`, `codex`, `gemini`가 모두 설치돼 있고 각 설정 폴더도 있음 → 세 서비스의 사용량을 이 맥에서 바로 확인 가능
 
 ---
@@ -49,7 +49,8 @@
 - 기본은 `MenuBarExtra`(window 스타일)
 - 아이콘 안에 실시간 그래프를 그리거나 서랍 구분자를 만들 때는 `NSStatusItem` 직접 사용
 
-**배포: 개인용(App Store·공개 배포 없음)**
+**배포: 저장소 공개, macOS 앱은 소스에서 빌드(App Store 없음)**
+- 라이선스는 MIT에 비상업 조건을 붙인 것([LICENSE](LICENSE)). 가져다 쓴 코드는 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 - 샌드박스 없이 빌드 — 이 앱은 샌드박스와 맞지 않는 작업이 많음
   - 다른 앱의 폴더(`~/.claude`, `~/.codex`, `~/.gemini`) 읽기
   - 비공개 프레임워크(MediaRemote, 센서) 사용
@@ -61,8 +62,8 @@
 - 공증·자동 업데이트(Sparkle)는 필요 없음
 
 **외부 의존성(최소한으로)**
-- KeyboardShortcuts: 전역 단축키(손쉬운 사용 권한 없이 동작)
-- mediaremote-adapter: 음악 재생 정보
+- mediaremote-adapter: 음악 재생 정보(`Vendor/`에 소스를 넣어 둠, BSD 3-Clause)
+- 전역 단축키(⌘⇧V)는 KeyboardShortcuts를 쓰려다 하나뿐이라 직접 등록한다(`App/Services/HotKey.swift`)
 
 ---
 
@@ -324,7 +325,7 @@ macOS판 결정은 모두 확정됨. Windows 버전(12장)의 기본값은 사�
 **제품**
 - [x] 앱 이름: **Mactatus**
 - [x] 최소 지원: **macOS 26 이상만**(이전 버전용 대체 디자인 없음)
-- [x] 배포: **개인용**(App Store·공개 배포·공증·자동 업데이트 없음)
+- [x] 배포: **저장소 공개**, 라이선스 **MIT(비상업)**(2026-12-22 결정). macOS 앱은 소스에서 빌드하고 Windows 실행 파일은 GitHub 릴리즈에 올린다. App Store·공증·자동 업데이트 없음
 - [x] AI 사용량과 시스템 리소스는 **메뉴바 아이콘 두 개로 분리**
 - [x] 외장 모니터에는 **가상 노치를 띄우지 않음**
 
@@ -346,8 +347,6 @@ macOS판 결정은 모두 확정됨. Windows 버전(12장)의 기본값은 사�
 
 ## 11. 개발 진행: Claude 모델과 effort
 
-| 작업 | 모델 | effort | 이유 |
-|---|---|---|---|
 Claude Fable 모델은 쓰지 않는다. 기본은 Claude Opus 5.5이고, 어려운 단계는 모델을 바꾸는 대신 effort를 올린다.
 
 | 작업 | 모델 | effort | 이유 |
@@ -386,7 +385,7 @@ Claude Fable 모델은 쓰지 않는다. 기본은 Claude Opus 5.5이고, 어려
 - 실행 파일 리소스(앱 매니페스트·버전 정보)는 `app/build.rs`가 COFF 오브젝트로 직접 만들어 넣는다(gnu 도구 모음에는 리소스 컴파일러가 없음). 파일 설명 "Mactatus"가 알림 머리글·작업 관리자에 보이는 이름이 된다
 - 오른쪽 클릭 메뉴는 Win32 팝업 메뉴. 다크 모드를 따르게 하는 공식 방법이 없어 uxtheme.dll의 비공식 함수(서수 135·104·136)를 `app/src/menu_theme.rs` 한 파일에서만 쓴다(없으면 밝은 메뉴)
 - 접근성: UI 자동화(UIA) 공급자를 직접 만들어 내레이터가 읽게 한다. 동작 줄이기·고대비를 따른다
-- 개인용: 설치 프로그램·서명·자동 업데이트 없음. `build.cmd` → `build\Mactatus\Mactatus.exe`
+- 설치 프로그램·서명·자동 업데이트 없음. `build.cmd` → `build\Mactatus\Mactatus.exe`, 릴리즈에는 ZIP으로 올린다
 - 이 PC는 저장소 경로에 한글(`문서`)이 있어 MinGW 링커가 결과 파일을 못 만든다 → 빌드 결과는 `%LOCALAPPDATA%\mactatus-target`에 둔다(`build.cmd`가 설정)
 - C#판(`windows/src`, `windows/tests`)은 2026-12-22에 지웠다. 필요하면 git 기록(`0d34654`까지)에서 본다
 
@@ -417,7 +416,7 @@ Claude Fable 모델은 쓰지 않는다. 기본은 Claude Opus 5.5이고, 어려
 | R6 | 접근성(UIA)·고대비·동작 줄이기 | 내레이터로 탭·버튼 읽기 |
 | R7 | 성능 측정·문서 정리, ✅ C#판 지우기(2026-12-22) | 대기 CPU 0.5% 미만·메모리 목표 |
 
-**확인 상태:** [docs/spike-results.md](docs/spike-results.md#windows-버전--확인-상태). C#판은 실제 Windows 11(10.0.26300)에서 돌려 봤다. Rust판은 R5까지 구현했다. R5.5 시작 전 Windows 테스트 110개 통과, 설정 창 Esc 닫기·다시 열기 및 3개 서비스 조회 확인. 2026-12-20 R5.5~R5.7 1차 구현 후 테스트 120개 통과, 최대화한 Chrome에서 핫존 클릭·끌기 통과·휠 펼치기·F11 숨김·단축키·알림 확인, 대기 CPU 0.18%·작업 집합 64MB. 이후 반투명 테마의 대비를 보정하고 프리셋과 시계·날짜를 추가했다. 현재 Windows 일반 테스트 128개와 별도 Win32 창 테스트 1개 통과.
+**확인 상태:** [docs/spike-results.md](docs/spike-results.md#windows-버전--확인-상태). C#판은 실제 Windows 11(10.0.26300)에서 돌려 봤다. Rust판은 R5까지 구현했다. R5.5 시작 전 Windows 테스트 110개 통과, 설정 창 Esc 닫기·다시 열기 및 3개 서비스 조회 확인. 2026-12-20 R5.5~R5.7 1차 구현 후 테스트 120개 통과, 최대화한 Chrome에서 핫존 클릭·끌기 통과·휠 펼치기·F11 숨김·단축키·알림 확인, 대기 CPU 0.18%·작업 집합 64MB. 이후 반투명 테마의 대비를 보정하고 프리셋과 시계·날짜를 추가했다. 지금의 테스트 결과는 커밋마다 도는 자동 검사(GitHub Actions)에서 본다.
 
 ### R5.5 — 아일랜드 요약·알림·호출
 

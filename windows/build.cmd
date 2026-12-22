@@ -21,5 +21,8 @@ if errorlevel 1 (
     echo Could not copy the build. Is Mactatus still running?
     exit /b 1
 )
+rem The licenses have to go with the app, for example in a release ZIP.
+copy /y ..\LICENSE build\Mactatus\LICENSE.txt >nul
+copy /y ..\THIRD-PARTY-NOTICES.md build\Mactatus\THIRD-PARTY-NOTICES.txt >nul
 echo.
 echo Built: %CD%\build\Mactatus\Mactatus.exe

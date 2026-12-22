@@ -1,6 +1,6 @@
 # Mactatus
 
-개인용 macOS 메뉴바·노치 허브 앱. 전체 계획과 확정된 결정은 [PLAN.md](PLAN.md)에 있다. 작업을 시작하기 전에 해당 단계 부분과 [docs/spike-results.md](docs/spike-results.md)(0단계 검증 결과, 만들어진 뒤)를 먼저 읽을 것.
+혼자 쓰려고 만드는 macOS 메뉴바·노치 허브 앱. 저장소는 공개이고 라이선스는 MIT(비상업)다([LICENSE](LICENSE)). 전체 계획과 확정된 결정은 [PLAN.md](PLAN.md)에 있다. 작업을 시작하기 전에 해당 단계 부분과 [docs/spike-results.md](docs/spike-results.md)(0단계 검증 결과, 만들어진 뒤)를 먼저 읽을 것.
 
 ## 구성
 
@@ -19,10 +19,12 @@
 
 - 대상: **macOS 26 이상만**(deployment target 26.0). 이전 버전용 분기·대체 디자인을 만들지 않는다
 - 개발 맥: MacBook Air M2(노치 있음), macOS 27, Xcode 27.0, Swift 6.4(Xcode를 올리면 `sudo xcodebuild -license accept`와 `-runFirstLaunch`가 필요)
-- 개인용 앱: App Store·공증·자동 업데이트 없음
+- 배포: macOS 앱은 소스에서 빌드하고 Windows 실행 파일(ZIP)은 GitHub 릴리즈에 올린다. App Store·공증·자동 업데이트 없음
+- 공개 저장소다: 이메일·기기 이름·실제 사용량이 보이는 그림이나 로그를 커밋하지 않는다
 
 ## 빌드·테스트
 
+- 커밋을 올리면 GitHub Actions(`.github/workflows/check.yml`)가 macOS 26과 Windows에서 두 앱을 테스트·빌드하고 화면 그림을 만든다. 결과는 커밋 옆의 ✓·✕, 그림은 그 실행의 Artifacts. 한쪽 컴퓨터에서만 고쳤어도 다른 쪽이 깨지지 않았는지 여기서 확인한다
 - `swift build` — 컴파일만 확인
 - `swift test` — 파서 테스트(`Packages/UsageKit/Tests`)
 - `scripts/build.sh [debug|release]` — `build/Mactatus.app`으로 묶고 서명(Apple Development 인증서가 없으면 임시 서명)
@@ -46,7 +48,7 @@
   - 앱은 `open build/Mactatus.app`(또는 `scripts/run.sh`)으로 띄운다. 터미널에서 실행 파일을 직접 띄우면 권한 판단이 터미널 쪽 프로세스 기준이 된다
 - 메뉴바 서랍은 아이콘을 옮기지 않는다(⌘-끌기 합성·빈 공간 없음). 숨기기는 사용자가 시스템 설정 → 메뉴 막대 → "메뉴 막대에서 허용"에서 하고, 서랍은 손쉬운 사용으로 목록을 읽고 `AXPress`로 연다. 시스템 설정 값은 직접 바꾸지 않고 화면만 열어 준다
 - 메뉴바 아이템은 SwiftUI `MenuBarExtra` 대신 `StatusItemHost`로 직접 만든다(이름·처음 자리를 정할 수 있게). 자세한 이유는 docs/spike-results.md 8·9
-- 외부 의존성은 KeyboardShortcuts, mediaremote-adapter만. 다른 패키지를 추가하려면 먼저 사용자에게 물어본다
+- 외부 의존성은 mediaremote-adapter(`Vendor/`)만. 다른 패키지를 추가하려면 먼저 사용자에게 물어보고, 넣으면 `THIRD-PARTY-NOTICES.md`에 라이선스를 적는다
 - 성능 목표: 대기 중 CPU 0.5% 미만, 메모리 100MB 미만. 타이머에 tolerance를 주고, 팝오버가 닫혀 있거나 화면이 잠기면 측정을 줄이거나 멈춘다
 
 ## 디자인

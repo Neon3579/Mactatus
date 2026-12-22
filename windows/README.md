@@ -22,7 +22,9 @@ Run `register-identity.cmd -Uninstall` before moving or deleting the folder. Rem
 
 ### Build and test
 
-Use stable Rust for `x86_64-pc-windows-gnu`. From the `windows` directory, run `build.cmd` to create `build\Mactatus\Mactatus.exe`, or `test.cmd` to run the Rust tests. The registration script also detects this build layout. Settings are stored at `%APPDATA%\Mactatus\settings.json`.
+Use stable Rust for `x86_64-pc-windows-gnu`. From the `windows` directory, run `build.cmd` to create `build\Mactatus\Mactatus.exe`, or `test.cmd` to run the Rust tests. The build also copies the license files next to the EXE; keep them there when you pass the app on. The registration script also detects this build layout. Settings are stored at `%APPDATA%\Mactatus\settings.json`.
+
+Every push is tested and built on GitHub Actions ([check.yml](../.github/workflows/check.yml)). The license is [MIT with a non-commercial condition](../LICENSE).
 
 ## KR
 
@@ -81,7 +83,7 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 build.cmd
 ```
 
-`build\Mactatus\Mactatus.exe`가 만들어진다(`build.cmd debug`로 디버그 빌드). 저장소 경로의 한글(`문서`) 때문에 MinGW 링커가 결과 파일을 못 만들어서, 빌드는 `%LOCALAPPDATA%\mactatus-target`에서 하고 실행 파일만 복사해 온다. rustup의 `self-contained` 폴더(dlltool·링커)도 PATH에 넣어 준다. 다른 MinGW(Strawberry Perl, MSYS2 등)가 깔려 있어도 Rust에 들어 있는 것만 쓰게 한다.
+`build\Mactatus\Mactatus.exe`가 만들어진다(`build.cmd debug`로 디버그 빌드). 옆에 라이선스 파일(`LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`)도 같이 넣는다. 릴리즈 ZIP에 그대로 담는다. 저장소 경로의 한글(`문서`) 때문에 MinGW 링커가 결과 파일을 못 만들어서, 빌드는 `%LOCALAPPDATA%\mactatus-target`에서 하고 실행 파일만 복사해 온다. rustup의 `self-contained` 폴더(dlltool·링커)도 PATH에 넣어 준다. 다른 MinGW(Strawberry Perl, MSYS2 등)가 깔려 있어도 Rust에 들어 있는 것만 쓰게 한다.
 
 ```bat
 run.cmd
@@ -94,6 +96,12 @@ test.cmd
 ```
 
 core 테스트(사용량 파서·조회 흐름·알림 계획, 측정 계산, 설정·설정 화면 항목, 단축키, 아일랜드 규칙)와 app 테스트를 돌린다. `test.cmd layout`처럼 이름 일부를 주면 그 테스트만 돌린다. 사용량 파서 테스트는 macOS판과 같은 샘플(`Packages/UsageKit/Tests/UsageKitTests/Fixtures`)을 쓴다.
+
+커밋을 올리면 GitHub Actions([check.yml](../.github/workflows/check.yml))가 Windows Server에서 이 테스트와 창 테스트, clippy, 빌드, 스냅숏, 켜고 끄기를 돌린다. 결과는 커밋 옆의 ✓·✕로 보이고, 화면 그림은 그 실행의 Artifacts(`windows-screens`)에서 받는다. 창 테스트는 창을 실제로 띄우므로 평소의 `test.cmd`에서는 건너뛴다. 배경 흐림을 화면에서 확인하는 `native_island_transitions`는 GitHub의 Windows가 흐림을 그리지 않아 Windows 11 PC에서만 돌린다:
+
+```bat
+test.cmd -- --ignored --test-threads=1
+```
 
 직접 cargo를 부를 때(PowerShell):
 
@@ -206,3 +214,7 @@ windows/
 - Windows API가 필요 없는 계산은 core에 두고 테스트한다
 - `.cmd` 파일은 ASCII만 쓴다(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽는다). 줄 끝은 CRLF(`.gitattributes`)
 - 비공식 경로(사용량 API, `NtQuerySystemInformation`의 문서에 없는 자리 등)는 파일 맨 위에 "비공식"과 확인한 버전을 적는다
+
+## 라이선스
+
+[MIT에 비상업 조건을 붙인 라이선스](../LICENSE). 다른 사람이 만든 부분은 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)에 적는다.
