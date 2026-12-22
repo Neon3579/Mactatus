@@ -108,8 +108,8 @@ jobs:
   macos:
     name: macOS (Swift)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # 개발 맥과 같은 macOS 27 · Xcode 27
-    runs-on: xcode-27
+    # 앱이 지원하는 가장 낮은 버전(macOS 26). 개발 맥과 같은 macOS 27(xcode-27)은 빈 자리가 없어 배정받지 못했다
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
