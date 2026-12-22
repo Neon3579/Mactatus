@@ -131,6 +131,8 @@ jobs:
       - name: 화면 그려 보기(--snapshot)
         timeout-minutes: 3
         run: |
+          # 이 러너의 아이콘 서비스는 가상 그래픽 장치에서 계속 죽어서, 앱 아이콘을 달라고 하면 끝없이 기다린다. 내려 두면 기본 아이콘이 바로 온다
+          launchctl bootout "gui/$(id -u)/com.apple.iconservices.iconservicesagent" || true
           mkdir -p snapshots
           build/Mactatus.app/Contents/MacOS/Mactatus --snapshot "$PWD/snapshots" &
           app=$!
@@ -154,7 +156,7 @@ jobs:
       - name: 그림을 기록에 남기기(임시)
         if: ${{ !cancelled() }}
         run: |
-          for name in usage-popover-light system-popover-light system-popover-dark drawer-light notch-compact-dark notch-expanded-dark notch-tray-dark notch-clipboard-dark notch-bluetooth-dark menu-labels-light; do
+          for name in system-popover-dark drawer-light drawer-permission-dark notch-compact-dark notch-expanded-dark notch-empty-dark notch-tray-dark notch-clipboard-dark notch-bluetooth-dark notch-download-dark notch-charging-dark menu-labels-light menu-labels-dark; do
             [ -s "snapshots/$name.png" ] || continue
             echo "IMAGE-BEGIN macos-$name.png"
             base64 -i "snapshots/$name.png" | fold -w 4000
@@ -169,53 +171,3 @@ jobs:
           name: macos-screens
           path: snapshots
           if-no-files-found: ignore
-
-  # 임시: 러너의 IconServices가 대답하지 않는 까닭 찾기
-  probe:
-    name: 아이콘 서비스(임시)
-    if: github.event_name == 'push'
-    runs-on: macos-26-intel
-    timeout-minutes: 10
-    steps:
-      - name: 아이콘 서비스 보기(임시)
-        timeout-minutes: 8
-        run: |
-          mkdir -p "$RUNNER_TEMP/probe" && cd "$RUNNER_TEMP/probe"
-          cat > main.swift <<'SWIFT'
-          import AppKit
-          let start = Date()
-          let image = NSWorkspace.shared.icon(forFile: "/System/Applications/Notes.app")
-          print("  크기 \(image.size), \(String(format: "%.2f", Date().timeIntervalSince(start)))초"); fflush(stdout)
-          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-          image.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
-          let center = rep.colorAt(x: 32, y: 32)
-          print("  그림 \(String(describing: center)), \(String(format: "%.2f", Date().timeIntervalSince(start)))초"); fflush(stdout)
-          SWIFT
-          swiftc -swift-version 5 -O main.swift -o probe
-          try_icon() {
-            echo "== $1"
-            ./probe &
-            pid=$!
-            for _ in $(seq "$2"); do kill -0 $pid 2>/dev/null || break; sleep 1; done
-            if kill -0 $pid 2>/dev/null; then echo "  멈춤($2초)"; kill -9 $pid; wait $pid 2>/dev/null || true; fi
-          }
-          report=$(find ~/Library/Logs/DiagnosticReports -name 'iconservicesagent*' | sort | tail -1)
-          if [ -n "$report" ]; then tail -n +2 "$report" | python3 -c '
-          import json,sys
-          r=json.load(sys.stdin)
-          print(r.get("exception"), r.get("termination"), r.get("asi"))
-          t=r["threads"][r.get("faultingThread",0)]
-          for f in t["frames"][:14]: print("   ", r["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"))
-          '; fi || true
-          agent="gui/$(id -u)/com.apple.iconservices.iconservicesagent"
-          launchctl bootout "$agent" || true
-          launchctl print "$agent" 2>&1 | head -3 || true
-          try_icon "사용자 쪽 서비스를 내린 뒤" 15
-          try_icon "한 번 더" 15
-          sudo launchctl bootout system/com.apple.iconservices.iconservicesagent || true
-          try_icon "시스템 쪽 서비스도 내린 뒤" 15
-          try_icon "한 번 더" 15
-          sudo launchctl bootout system/com.apple.iconservices.iconservicesd || true
-          try_icon "iconservicesd도 내린 뒤" 15
-          try_icon "한 번 더" 15
