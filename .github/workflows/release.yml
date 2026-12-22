@@ -4,9 +4,6 @@ name: Windows 릴리즈
 
 on:
   workflow_dispatch:
-  # 임시: 게시 명령만 빼고 작업 브랜치에서 돌려 본다
-  push:
-    branches: [claude/relaxed-maxwell-drdoj8]
 
 permissions:
   contents: read
@@ -39,7 +36,7 @@ jobs:
           $version = if ((Get-Content Cargo.toml -Raw) -match '(?m)^version = "(\d+\.\d+\.\d+)"') { $Matches[1] }
           $identity = ([xml](Get-Content app/identity/AppxManifest.xml -Raw)).Package.Identity.Version
           $problem =
-            if ($env:GITHUB_REF -ne 'refs/heads/claude/relaxed-maxwell-drdoj8') { 'main 브랜치에서만 올릴 수 있어요.' }
+            if ($env:GITHUB_REF -ne 'refs/heads/main') { 'main 브랜치에서만 올릴 수 있어요.' }
             elseif (-not $version) { 'windows/Cargo.toml에서 버전을 찾지 못했어요.' }
             elseif ($identity -ne "$version.0") { "windows/app/identity/AppxManifest.xml의 버전($identity)을 $version.0으로 맞춰 주세요." }
             elseif (-not (Test-Path "releases/v$version.md")) { "설명 글 windows/releases/v$version.md를 먼저 써 주세요." }
@@ -122,7 +119,7 @@ jobs:
     timeout-minutes: 10
     # 릴리즈를 쓸 권한은 이 작업에만 준다
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -135,5 +132,6 @@ jobs:
         run: |
           zip="Mactatus-v$VERSION-windows-x64.zip"
           sha256sum --check "$zip.sha256"
-          ls -l && head -3 notes.md && gh --version && gh release create --help | grep -E -- '--(target|title|notes-file|repo)'
-          echo "임시 시험: v$VERSION을 $GITHUB_SHA에 올릴 차례(올리지 않음)" | tee -a "$GITHUB_STEP_SUMMARY"
+          url=$(gh release create "v$VERSION" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Mactatus v$VERSION for Windows x64" --notes-file notes.md)
+          echo "[v$VERSION 릴리즈]($url)를 올렸어요." >> "$GITHUB_STEP_SUMMARY"
