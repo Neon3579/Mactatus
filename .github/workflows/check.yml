@@ -99,58 +99,6 @@ jobs:
           if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
           if ($app.ExitCode -ne 0) { throw "앱이 비정상으로 꺼졌어요(종료 코드 $($app.ExitCode))." }
 
-      # 임시: v0.2.2 릴리즈에 올릴 ZIP을 여기서 만들어 풀어 보고, 기록에 글자로 남긴다
-      - name: 배포 ZIP 만들고 시험하기(임시)
-        timeout-minutes: 8
-        run: |
-          $version = '0.2.2'
-          $name = "Mactatus-v$version-windows-x64"
-          $stage = Join-Path $env:RUNNER_TEMP "stage\$name"
-          New-Item -ItemType Directory -Force "$stage\app" | Out-Null
-          Copy-Item build\Mactatus\Mactatus.exe, build\Mactatus\LICENSE.txt, build\Mactatus\THIRD-PARTY-NOTICES.txt, register-identity.cmd, register-identity.ps1 $stage
-          Copy-Item -Recurse app\identity "$stage\app\identity"
-          # ZIP 안에서도 README의 링크가 열리게 한다
-          $readme = [IO.File]::ReadAllText("$PWD\..\README.md")
-          $readme = $readme.Replace('](windows/README.md', "](https://github.com/Neon3579/Mactatus/blob/v$version/windows/README.md")
-          $readme = $readme.Replace('](LICENSE)', '](LICENSE.txt)').Replace('](THIRD-PARTY-NOTICES.md)', '](THIRD-PARTY-NOTICES.txt)')
-          $readme = $readme.Replace('src="docs/images/', "src=`"https://raw.githubusercontent.com/Neon3579/Mactatus/v$version/docs/images/")
-          [IO.File]::WriteAllText("$stage\README.md", $readme)
-          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
-          Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
-
-          # 빈칸과 한글이 있는 폴더에 풀어서 그 파일로 실행해 본다
-          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP '새 폴더')
-          $place = Join-Path $env:RUNNER_TEMP "새 폴더\$name"
-          Get-ChildItem -Recurse -File $place | ForEach-Object { '{0,9} {1}' -f $_.Length, $_.FullName.Substring($place.Length + 1) }
-          $info = (Get-Item "$place\Mactatus.exe").VersionInfo
-          "버전 $($info.FileVersion) · $($info.ProductVersion) · $($info.FileDescription)"
-          if ($info.ProductVersion -ne $version) { throw '실행 파일의 버전이 달라요.' }
-          $app = Start-Process "$place\Mactatus.exe" -PassThru
-          $null = $app.Handle
-          Start-Sleep -Seconds 5
-          .\measure.ps1 -Seconds 5 -CheckIsland | Format-List
-          "실행한 파일: $((Get-Process -Id $app.Id).Path)"
-          taskkill /pid $app.Id
-          if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
-          "종료 코드 $($app.ExitCode)"
-
-          # 실시간 알림 등록도 ZIP 안의 스크립트로 등록하고 해제해 본다(개발자 모드 방식 · 로컬 서명 방식)
-          foreach ($mode in @('-NoRestart'), @('-NoRestart', '-ForceSigned')) {
-            "== 등록 $mode"
-            powershell -NoProfile -ExecutionPolicy Bypass -File "$place\register-identity.ps1" @mode
-            "종료 코드 $LASTEXITCODE"
-            powershell -NoProfile -Command "Get-AppxPackage Mactatus.Windows | Format-List PackageFullName, Version, Status, SignatureKind"
-            powershell -NoProfile -ExecutionPolicy Bypass -File "$place\register-identity.ps1" -Uninstall -NoRestart
-            powershell -NoProfile -Command "'남은 등록: ' + @(Get-AppxPackage Mactatus.Windows).Count"
-          }
-
-          "ZIP-SHA256 $((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()) $((Get-Item $zip).Length)"
-          "ZIP-BEGIN $name.zip"
-          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip))
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
-          'ZIP-END'
-          exit 0
-
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
