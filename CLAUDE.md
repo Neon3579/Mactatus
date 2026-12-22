@@ -24,7 +24,7 @@
 
 ## 빌드·테스트
 
-- 커밋을 올리면 GitHub Actions(`.github/workflows/check.yml`)가 macOS 26과 Windows에서 두 앱을 테스트·빌드하고 화면 그림을 만든다. 결과는 커밋 옆의 ✓·✕, 그림은 그 실행의 Artifacts. 한쪽 컴퓨터에서만 고쳤어도 다른 쪽이 깨지지 않았는지 여기서 확인한다
+- 커밋을 올리면 GitHub Actions(`.github/workflows/check.yml`)가 macOS 26과 Windows에서 두 앱을 테스트·빌드하고 화면 그림을 만든다. 결과는 커밋 옆의 ✓·✕, 그림은 그 실행의 Artifacts(macOS 그림에 앱 아이콘이 비어 있는 것은 러너의 아이콘 서비스가 고장 나서다). 한쪽 컴퓨터에서만 고쳤어도 다른 쪽이 깨지지 않았는지 여기서 확인한다
 - `swift build` — 컴파일만 확인
 - `swift test` — 파서 테스트(`Packages/UsageKit/Tests`)
 - `scripts/build.sh [debug|release]` — `build/Mactatus.app`으로 묶고 서명(Apple Development 인증서가 없으면 임시 서명)

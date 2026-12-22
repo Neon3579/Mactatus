@@ -152,18 +152,6 @@ jobs:
           test -s snapshots/usage-popover-light.png
           test -s snapshots/notch-expanded-dark.png
 
-      # 임시: 개발 환경에서 Artifacts를 받을 수 없어 확인할 그림을 기록에 글자로 남긴다
-      - name: 그림을 기록에 남기기(임시)
-        if: ${{ !cancelled() }}
-        run: |
-          for name in system-popover-dark drawer-light drawer-permission-dark notch-compact-dark notch-expanded-dark notch-empty-dark notch-tray-dark notch-clipboard-dark notch-bluetooth-dark notch-download-dark notch-charging-dark menu-labels-light menu-labels-dark; do
-            [ -s "snapshots/$name.png" ] || continue
-            echo "IMAGE-BEGIN macos-$name.png"
-            base64 -i "snapshots/$name.png" | fold -w 4000
-            echo
-            echo "IMAGE-END"
-          done
-
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
