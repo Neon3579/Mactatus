@@ -1,5 +1,5 @@
 //! 작은 JSON(외부 크레이트 없이). 응답은 느슨하게 읽는다: 모르는 필드는 무시하고, 형식이 다르면 `None`.
-//! C#판(System.Text.Json)과 같게 끝에 붙은 쉼표와 주석(`//`, `/* */`)을 허용하고, 앞의 UTF-8 BOM은 건너뛴다.
+//! 끝에 붙은 쉼표와 주석(`//`, `/* */`)을 허용하고, 앞의 UTF-8 BOM은 건너뛴다(C#판이 쓰던 System.Text.Json과 같게).
 
 use std::fmt::Write as _;
 use std::ops::Index;
@@ -36,7 +36,7 @@ impl Json {
         Json::parse(text.as_bytes())
     }
 
-    /// 맨 바깥이 객체일 때만(C#판 `Json.Object`).
+    /// 맨 바깥이 객체일 때만.
     pub fn parse_object(data: &[u8]) -> Option<Json> {
         Json::parse(data).filter(Json::is_object)
     }
@@ -187,7 +187,7 @@ impl Json {
 impl Index<&str> for Json {
     type Output = Json;
 
-    /// 없는 키는 `Null`(C#판 `JsonNode["key"]`처럼 이어서 읽을 수 있게).
+    /// 없는 키는 `Null`(이어서 읽을 수 있게).
     fn index(&self, key: &str) -> &Json {
         self.get(key).unwrap_or(&NULL)
     }

@@ -1,6 +1,8 @@
+build/
+target/
+
+# 예전 C#판을 빌드했던 폴더에 남아 있을 수 있는 결과물(2026-12-22에 소스를 지움)
 bin/
 obj/
-build/
 *.user
 .vs/
-target/

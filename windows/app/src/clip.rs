@@ -257,7 +257,7 @@ pub fn dib_to_png(dib: &[u8]) -> Option<(Vec<u8>, Image)> {
     Some((png, image))
 }
 
-/// SHA-256(대문자 16진수, C#판 기록과 같은 모양).
+/// SHA-256(대문자 16진수, 저장된 기록과 같은 모양).
 pub fn sha256_hex(bytes: &[u8]) -> Option<String> {
     let mut digest = [0u8; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut digest) };

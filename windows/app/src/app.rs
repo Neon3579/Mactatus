@@ -47,7 +47,7 @@ use crate::tray_icons::IconPainter;
 use crate::usage::Fetchers;
 use crate::win::own;
 
-/// 메시지 창 제목. 두 번째로 실행된 Mactatus가 이 이름으로 찾는다(C#판과 같은 이름).
+/// 메시지 창 제목. 두 번째로 실행된 Mactatus가 이 이름으로 찾는다(옛 버전도 같은 이름을 쓴다).
 const WINDOW_TITLE: PCWSTR = w!("Mactatus.MessageWindow");
 const WINDOW_CLASS: PCWSTR = w!("Mactatus.MessageWindow");
 const INSTANCE_NAME: PCWSTR = w!("Local\\Mactatus.Windows.Instance");

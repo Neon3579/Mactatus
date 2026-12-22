@@ -161,7 +161,7 @@ pub struct Environment {
     pub autostart: bool,
     /// 등록돼 있지만 사용자가 시작 프로그램 목록에서 꺼 둠
     pub autostart_blocked: bool,
-    /// 다른 위치의 Mactatus(C#판·옛 빌드)가 등록돼 있음
+    /// 다른 위치의 Mactatus(옛 빌드)가 등록돼 있음
     pub autostart_elsewhere: bool,
     /// 방금 등록·해제하지 못함
     pub autostart_failed: bool,

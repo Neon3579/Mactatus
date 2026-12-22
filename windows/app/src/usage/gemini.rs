@@ -1,4 +1,4 @@
-//! 비공식: Gemini Code Assist(cloudcode-pa) 할당량 API. macOS 27.0.1에서 확인한 방식을 그대로 쓴다(C#판과 같음).
+//! 비공식: Gemini Code Assist(cloudcode-pa) 할당량 API. macOS 27.0.1에서 확인한 방식을 그대로 쓴다.
 //! Windows의 Gemini CLI 파일 위치(%USERPROFILE%\.gemini, npm 전역 설치 폴더)는 아직 확인하지 못했다.
 //! Antigravity 로컬 서버를 찾고 묻는 부분은 antigravity.rs.
 //!

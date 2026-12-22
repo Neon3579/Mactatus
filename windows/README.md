@@ -22,7 +22,7 @@ Run `register-identity.cmd -Uninstall` before moving or deleting the folder. Rem
 
 ### Build and test
 
-Use stable Rust for `x86_64-pc-windows-gnu`. From the `windows` directory, run `build.cmd` to create `build\Mactatus\Mactatus.exe`, or `test.cmd` to run the Rust tests. The registration script also detects this build layout. Settings are stored at `%APPDATA%\Mactatus\settings.json`. The C# implementation is retained for reference.
+Use stable Rust for `x86_64-pc-windows-gnu`. From the `windows` directory, run `build.cmd` to create `build\Mactatus\Mactatus.exe`, or `test.cmd` to run the Rust tests. The registration script also detects this build layout. Settings are stored at `%APPDATA%\Mactatus\settings.json`.
 
 ## KR
 
@@ -30,7 +30,7 @@ Use stable Rust for `x86_64-pc-windows-gnu`. From the `windows` directory, run `
 
 macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **다이나믹 아일랜드** 하나에 모든 기능을 모으고, 작업 표시줄 오른쪽(알림 영역)에 아이콘을 둔다. 결정 사항과 이유는 [PLAN.md 12장](../PLAN.md#12-windows-버전), 확인 상태는 [docs/spike-results.md](../docs/spike-results.md#windows-버전--확인-상태)에 있다.
 
-> **Rust로 다시 만드는 중**(PLAN.md 12장 R1~R7). R5 이후 아일랜드·테마·클립보드를 개선하고 있다. C#판(`src`·`tests`)은 옮길 때 참고만 하고, Rust판이 같은 기능을 갖추면(R7) 지운다. C#판을 빌드하는 방법은 맨 아래에 있다.
+> Rust로 만든다(PLAN.md 12장 R1~R7). 처음에 있던 C#·WPF판은 2026-12-22에 지웠고 git 기록(`0d34654`까지)에 남아 있다.
 
 ## 현재 기능
 
@@ -64,7 +64,7 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 
 실시간 알림 이벤트를 사용하려면 빌드 후 `windows\register-identity.cmd`로 외부 위치 패키지를 선택적으로 등록한다. 개발자 모드에서는 매니페스트를 직접 등록한다. 서명 방식에는 Windows SDK가 필요하며 처음에는 로컬 서명 인증서를 신뢰하도록 관리자 권한이 필요할 수 있다. 등록을 해제하려면 `register-identity.cmd -Uninstall`을 실행한다. 두 작업 모두 기본적으로 앱을 다시 시작하며 `-NoRestart`로 재시작을 건너뛸 수 있다.
 
-아직 없는 것: 접근성 마무리(화면 읽기 프로그램·도구 설명, R6), 시스템 탭의 프로그램 아이콘(지금은 같은 모양의 아이콘). 설정은 `%APPDATA%\Mactatus\settings.json`(C#판과 같은 파일, 같은 이름)을 쓴다.
+아직 없는 것: 접근성 마무리(화면 읽기 프로그램·도구 설명, R6), 시스템 탭의 프로그램 아이콘(지금은 같은 모양의 아이콘). 설정은 `%APPDATA%\Mactatus\settings.json`을 쓴다(예전 C#판이 만든 파일도 그대로 읽는다).
 
 ## 필요한 것
 
@@ -130,7 +130,7 @@ build\Mactatus\Mactatus.exe --snapshot snapshots
 | `island-compact-download-*.png` | 받는 중인 파일을 보여주는 미니 |
 | `settings-{general,usage,system,island,summary,appearance,notifications,files,clipboard}-{light,dark}.png` | 설정 창 아홉 화면(1배율, 쪽 전체). 지금 설정 파일의 값으로 그리고, 자동 실행은 꺼진 것으로 그린다 |
 | `tray-*.png` | 알림 영역 아이콘 모음(게이지 4단계·숫자, 그래프·숫자·칩) |
-| `summary.txt` | 조회·측정 결과 요약(C#판과 같은 형식 + 알림 영역 아이콘 값). 토큰·이메일·IP 주소는 넣지 않는다 |
+| `summary.txt` | 조회·측정 결과 요약과 알림 영역 아이콘 값. 토큰·이메일·IP 주소는 넣지 않는다 |
 
 아일랜드의 라이트·다크 스냅숏은 선택한 테마를 유지하고 뒤에 깔린 바탕색만 바꾼다. 측정을 몇 번만 하므로 CPU 그래프는 오른쪽 끝에 조금만 그려진다.
 
@@ -199,14 +199,3 @@ windows/
 - Windows API가 필요 없는 계산은 core에 두고 테스트한다
 - `.cmd` 파일은 ASCII만 쓴다(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽는다). 줄 끝은 CRLF(`.gitattributes`)
 - 비공식 경로(사용량 API, `NtQuerySystemInformation`의 문서에 없는 자리 등)는 파일 맨 위에 "비공식"과 확인한 버전을 적는다
-
-## C#판(참고용, R7에서 지움)
-
-`build.cmd`·`run.cmd`·`test.cmd`는 이제 Rust판을 만든다. C#판(WPF, .NET 10 SDK 필요)은 직접 부른다.
-
-```bat
-dotnet publish src\Mactatus.App\Mactatus.App.csproj -c Release -o build\MactatusCs
-dotnet run --project tests\Mactatus.Core.Tests
-```
-
-C#판 스냅숏(`--snapshot`)은 알림 영역 창(`usage-*`·`system-*`)과 설정 창(`settings-*`)도 만든다. 리눅스(클라우드 세션)에서는 `dotnet build Mactatus.Windows.slnx`와 Wine으로 "죽지 않고 그려지는지"만 볼 수 있었다(2026-12-17, Ubuntu 24.04 · Wine 9.0: `/run/user/0`을 만들고, `WINEDLLOVERRIDES="mshtml="`, Windows 글꼴 대신 이름을 바꾼 리눅스 글꼴을 등록, `xvfb-run`으로 실행).

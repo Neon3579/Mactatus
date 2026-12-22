@@ -13,7 +13,7 @@
 
 폴더 구조는 PLAN.md 5장을 따른다. Xcode 프로젝트 대신 루트의 `Package.swift` 하나로 빌드한다(Xcode에서 열 수 있음).
 
-**Windows 버전**이 `windows/`에 따로 있다(다이나믹 아일랜드 하나에 모든 기능, Rust로 다시 만드는 중). 그쪽 작업은 맨 아래 "Windows 버전"과 [windows/README.md](windows/README.md)를 따른다.
+**Windows 버전**이 `windows/`에 따로 있다(다이나믹 아일랜드 하나에 모든 기능, Rust). 그쪽 작업은 맨 아래 "Windows 버전"과 [windows/README.md](windows/README.md)를 따른다.
 
 ## 환경
 
@@ -82,7 +82,7 @@
 
 결정 사항은 PLAN.md 12장, 빌드·확인 방법과 폴더 구조는 [windows/README.md](windows/README.md). 위의 보안·개인정보·비공식 경로·디자인 규칙은 그대로 적용한다(`~/.claude` 등은 `%USERPROFILE%\.claude` 등으로 읽는다).
 
-- **Rust로 다시 만드는 중**(2026-12-19 사용자 결정, PLAN.md 12장 R1~R7). C#판(`windows/src`, `windows/tests`)은 옮길 때 참고만 하고, Rust판이 같은 기능을 갖추면 지운다
+- **Rust로 만든다**(2026-12-19 사용자 결정, PLAN.md 12장 R1~R7). 처음에 있던 C#·WPF판은 2026-12-22에 지웠다(git 기록 `0d34654`까지 남아 있음)
 - 대상: **Windows 11 x64**. Windows 10용 대체 디자인은 만들지 않지만 켜졌을 때 죽으면 안 된다
 - 범위: 다이나믹 아일랜드(AI 사용량·시스템·음악·다운로드·파일 트레이·스크린샷·클립보드·블루투스·상태 팝업) + 알림 영역 아이콘 + 설정 창. 메뉴바 서랍은 만들지 않는다
 - Rust stable, `x86_64-pc-windows-gnu`. 외부 크레이트는 `windows` 0.58만(0.59 이후는 raw-dylib라 gnu 도구 모음으로 연결이 안 된다). 다른 크레이트를 넣으려면 먼저 사용자에게 묻는다

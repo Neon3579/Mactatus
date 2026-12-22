@@ -1,5 +1,5 @@
 //! 비공식: ChatGPT 백엔드 사용량 API와 `codex app-server` JSON-RPC.
-//! 형식은 macOS 27.0.1 · codex 0.159에서 확인했다(C#판과 같음).
+//! 형식은 macOS 27.0.1 · codex 0.159에서 확인했다.
 //!
 //! 1) `%USERPROFILE%\.codex\auth.json` 토큰으로 `wham/usage` 조회
 //! 2) 토큰이 만료됐거나 실패하면 `codex app-server`의 `account/rateLimits/read`(Codex가 직접 토큰을 관리)

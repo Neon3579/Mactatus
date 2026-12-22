@@ -1,4 +1,4 @@
-//! 숫자·경로 표기 도우미(C#판의 `ToString("0.0", InvariantCulture)`, `Path.GetFileName`과 같은 결과).
+//! 숫자·경로 표기 도우미(지역 설정과 상관없이 소수점은 `.`).
 
 /// 소수점 아래 `digits`자리. 가운데 값은 0에서 먼 쪽으로 올린다(.NET 서식과 같음).
 pub fn fixed(value: f64, digits: usize) -> String {

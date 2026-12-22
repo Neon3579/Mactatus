@@ -1,4 +1,4 @@
-//! Windows를 시작할 때 실행(현재 사용자 Run 레지스트리, 관리자 권한이 필요 없다). C#판과 같은 값 이름을 쓴다.
+//! Windows를 시작할 때 실행(현재 사용자 Run 레지스트리, 관리자 권한이 필요 없다). 값 이름은 `Mactatus`다.
 //! 사용자가 작업 관리자나 설정 → 앱 → 시작 프로그램에서 끈 것(StartupApproved)은 읽기만 하고 바꾸지 않는다.
 
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
@@ -20,7 +20,7 @@ pub struct State {
     pub enabled: bool,
     /// 등록은 돼 있지만 사용자가 시작 프로그램 목록에서 꺼 둠
     pub blocked: bool,
-    /// 다른 위치의 Mactatus(C#판·옛 빌드)가 등록돼 있음
+    /// 다른 위치의 Mactatus(옛 빌드)가 등록돼 있음
     pub elsewhere: bool,
 }
 

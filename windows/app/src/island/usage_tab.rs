@@ -1,4 +1,4 @@
-//! AI 사용량 탭: 서비스별 카드를 가로로(C#판 UsageIslandView와 같은 내용·배치).
+//! AI 사용량 탭: 서비스별 카드를 가로로 놓는다.
 
 use mactatus_core::fmt::round_away;
 use mactatus_core::time;

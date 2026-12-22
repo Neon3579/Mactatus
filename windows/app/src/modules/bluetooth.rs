@@ -3,7 +3,7 @@
 //! - 연결 목록(BluetoothFindFirstDevice)은 기본 블루투스(이어폰·스피커 등)만 보인다
 //! - 연결·끊김 알림(GUID_BLUETOOTH_HCI_EVENT)은 저전력(LE) 기기도 오므로, 이름은 장치 관리자 정보에서 찾는다
 //! - 배터리는 Windows 설정의 블루투스 화면이 쓰는 장치 속성({104EA319-…} 2)을 읽는다. 문서에 없는 값이라 **비공식**이다
-//!   (C#판에서 옮김. Windows 11 10.0.26300, 이 PC에는 연결된 기기가 없어 실제 기기로는 확인하지 못했다)
+//!   (Windows 11 10.0.26300, 이 PC에는 연결된 기기가 없어 실제 기기로는 확인하지 못했다)
 
 use std::collections::HashSet;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

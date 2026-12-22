@@ -1,5 +1,5 @@
 //! 비공식: Antigravity 앱의 로컬 language_server(RetrieveUserQuotaSummary·GetUserStatus).
-//! 요청 형식은 macOS 27.0.1에서 확인했고, Windows 11(10.0.26300)에서도 같은 요청으로 한도를 읽었다(2026-12-18, C#판).
+//! 요청 형식은 macOS 27.0.1에서 확인했고, Windows 11(10.0.26300)에서도 같은 요청으로 한도를 읽었다(2026-12-18).
 //! - 접속 정보 파일 %USERPROFILE%\.gemini\antigravity\daemon\hub_<포트>.json(pid·httpsPort·httpPort·lsVersion·csrfToken)은
 //!   Windows 11에서 확인했다(2026-12-18). 명령줄에는 --csrf_token이 없어 이 파일로 접속한다.
 //! - 다른 프로세스의 명령줄은 문서에 없는 NtQueryInformationProcess(ProcessCommandLineInformation = 60)로 읽는다

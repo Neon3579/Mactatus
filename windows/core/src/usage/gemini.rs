@@ -1,5 +1,5 @@
 //! 비공식: Gemini Code Assist(cloudcode-pa) 할당량 응답과 Antigravity 응답 형식.
-//! macOS 27.0.1에서 확인한 형식을 그대로 쓴다(C#판과 같은 규칙). Windows의 Gemini CLI는 아직 확인하지 못했다.
+//! macOS 27.0.1에서 확인한 형식을 그대로 쓴다. Windows의 Gemini CLI는 아직 확인하지 못했다.
 
 use std::collections::BTreeMap;
 

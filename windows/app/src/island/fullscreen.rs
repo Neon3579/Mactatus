@@ -1,4 +1,4 @@
-//! 전체 화면 앱 감지(C#판 IslandWindow와 같은 규칙).
+//! 전체 화면 앱 감지.
 //! 셸이 알려 주는 "전체 화면 앱 열림·닫힘"(앱바 알림 ABN_FULLSCREENAPP)과 앞 창이 바뀔 때(EVENT_SYSTEM_FOREGROUND) 다시 확인한다.
 //! 앱바는 자리를 차지하지 않는다(ABM_SETPOS를 부르지 않음).
 

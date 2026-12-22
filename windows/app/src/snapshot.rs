@@ -1,7 +1,7 @@
 //! `mactatus.exe --snapshot 폴더`: 한 번 조회·측정한 뒤 결과 요약(summary.txt),
 //! 알림 영역 아이콘 모음(tray-light.png · tray-dark.png), 다이나믹 아일랜드(island-*-light.png · island-*-dark.png:
 //! 미니 · 일시 알림 · AI 사용량 탭 · 빈 사용량 탭 · 시스템 탭)를 200% 배율로 저장하고 끝낸다.
-//! 알림 영역·아일랜드를 열지 않고 확인할 때 쓴다. 요약은 C#판 스냅숏과 같은 형식이라 두 결과를 나란히 비교할 수 있다.
+//! 알림 영역·아일랜드를 열지 않고 확인할 때 쓴다. 요약 형식을 유지해서 전에 만든 스냅숏과 나란히 비교할 수 있게 한다.
 //! 아일랜드는 늘 검정이라 라이트·다크는 뒤에 깔린 바탕색만 다르다.
 //! 요약에는 토큰·이메일·IP 주소를 넣지 않는다.
 
@@ -66,7 +66,7 @@ pub fn run(folder: &Path) -> bool {
 
     let mut ok = true;
     let summary = summary(&usage, &settings, latest.as_ref(), &history);
-    // 메모장 등에서 한글이 깨지지 않게 BOM을 붙인다(C#판과 같음)
+    // 메모장 등에서 한글이 깨지지 않게 BOM을 붙인다
     if std::fs::write(folder.join("summary.txt"), [b"\xEF\xBB\xBF".as_slice(), summary.as_bytes()].concat()).is_err() {
         mactatus_core::log::error("snapshot", "summary.txt를 쓰지 못했어요.");
         ok = false;
@@ -96,7 +96,7 @@ pub fn run(folder: &Path) -> bool {
     ok
 }
 
-/// 알림 영역 아이콘 모음(32픽셀 = 200% 배율): 사용량 게이지 4단계 · 숫자, 시스템 그래프 · 숫자 · 아이콘(C#판과 같은 순서·값).
+/// 알림 영역 아이콘 모음(32픽셀 = 200% 배율): 사용량 게이지 4단계 · 숫자, 시스템 그래프 · 숫자 · 아이콘.
 fn save_tray_icons(gfx: &Gfx, path: &Path, look: &Look, light: bool) -> bool {
     const SIZE: i32 = 32;
     const GAP: i32 = 16;
@@ -254,7 +254,7 @@ fn blend(image: &mut [u8], image_width: i32, pixels: &[u8], width: i32, height: 
     }
 }
 
-/// 조회·측정 결과 요약(C#판 summary.txt와 같은 형식). 토큰·이메일·IP 주소는 넣지 않는다.
+/// 조회·측정 결과 요약(summary.txt). 토큰·이메일·IP 주소는 넣지 않는다.
 fn summary(usage: &UsageStore, settings: &Settings, snapshot: Option<&SystemSnapshot>, history: &MetricsHistory) -> String {
     let now = time::now_ms();
     let zones = Zones::new();
@@ -362,13 +362,13 @@ fn summary(usage: &UsageStore, settings: &Settings, snapshot: Option<&SystemSnap
                 text,
                 "배터리 {}% · 충전 {} · 전원 {} · 남은 시간 {}분 · 충전 횟수 {} · 최대 용량 {} · 전력 {}W · 절약 {}",
                 battery.percent,
-                dotnet_bool(battery.is_charging),
-                dotnet_bool(battery.on_ac),
+                bool_text(battery.is_charging),
+                bool_text(battery.on_ac),
                 optional(battery.minutes_remaining),
                 optional(battery.cycle_count),
                 battery.health.map_or_else(|| "-".to_owned(), format::percent),
                 battery.watts.map_or_else(|| "-".to_owned(), |watts| fixed(watts, 1)),
-                dotnet_bool(battery.battery_saver)
+                bool_text(battery.battery_saver)
             );
         }
         None => text.push_str("배터리 없음\n"),
@@ -377,7 +377,7 @@ fn summary(usage: &UsageStore, settings: &Settings, snapshot: Option<&SystemSnap
         let _ = writeln!(text, "  {} ({}, {}개) {}%", process.name, process.key, process.process_count, fixed(process.cpu_percent, 1));
     }
 
-    // Rust판에만 있는 부분: 알림 영역 아이콘이 보여줄 값과 도구 설명(아이콘 숫자를 C#판과 맞춰 보는 데 쓴다)
+    // 알림 영역 아이콘이 보여줄 값과 도구 설명
     text.push('\n');
     text.push_str("[알림 영역]\n");
     let headline = usage.headline(|id| settings.is_enabled(id)).map(|(_, window)| format!("{}%", round_away(window.used_percent)));
@@ -395,8 +395,8 @@ fn one_decimal(value: f64) -> String {
     text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
 }
 
-/// C#판 요약과 같은 글자(True·False).
-fn dotnet_bool(value: bool) -> &'static str {
+/// 요약 파일에 쓰는 글자(True·False).
+fn bool_text(value: bool) -> &'static str {
     if value { "True" } else { "False" }
 }
 

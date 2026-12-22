@@ -1,7 +1,7 @@
 //! 아일랜드에 보이는 것(창과 떨어진 부분이라 스냅숏도 이것으로 그린다).
 //! 미니: 일시 알림 > 다운로드 중 > 음악 재생 중 > 사용자가 고른 요약 지표.
 //! 펼침: 위쪽 탭 줄(켜 둔 기능만) + 설정 + 탭 내용(넘치면 휠로 스크롤).
-//! 내용은 목표 크기로 배치하고 모양이 자라며 드러나게 한다(맥 노치·C#판과 같은 방식).
+//! 내용은 목표 크기로 배치하고 모양이 자라며 드러나게 한다(맥 노치와 같은 방식).
 
 use mactatus_core::usage::ProviderId;
 use mactatus_core::island::layout::{self, COMPACT_HEIGHT, EXPANDED_WIDTH};
@@ -48,7 +48,7 @@ impl Tab {
         }
     }
 
-    /// Segoe Fluent Icons(C#판과 같은 글리프)
+    /// Segoe Fluent Icons 글리프
     pub fn glyph(self) -> char {
         match self {
             Tab::Usage => '\u{E9D9}',
@@ -196,7 +196,7 @@ impl Flash {
     }
 }
 
-// 크기(DIP, C#판 IslandStyle·IslandSurface와 같음)
+// 크기(DIP)
 const COMPACT_PADDING: f32 = 14.0;
 const RING_SIZE: f32 = 16.0;
 const RING_GAP: f32 = 6.0;
