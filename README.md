@@ -4,6 +4,10 @@
 
 [EN](#en) · [KR](#kr) · [Releases](https://github.com/Neon3579/Mactatus/releases)
 
+<p align="center">
+  <img src="docs/images/windows-island.png" width="600" alt="Windows: 다이나믹 아일랜드의 시스템 탭(CPU, 메모리, GPU, 네트워크, 디스크)">
+</p>
+
 ## EN
 
 Mactatus keeps AI usage limits (Claude Code, Codex, Gemini or Antigravity) and system activity in view, and adds music controls, downloads, screenshots, clipboard history, a file tray and Bluetooth devices. On macOS it lives in the menu bar and the notch. On Windows everything sits in one island at the top of the screen. The interface of both apps is in Korean.
@@ -20,7 +24,7 @@ git clone https://github.com/Neon3579/Mactatus.git
 cd Mactatus && scripts/run.sh
 ```
 
-- **AI usage** and **system** icons in the menu bar show the limits closest to running out and CPU, memory, GPU, disk, network and battery. Click one for details.
+- Two menu bar icons: **AI usage** shows the limit closest to running out and **system** shows a CPU graph. Click them for every limit, or for memory, GPU, disk, network and battery.
 - The **drawer (⌄)** lists the menu bar icons of other apps, including icons you turned off in System Settings → Menu Bar, and opens them. It needs the Accessibility permission.
 - The **notch** holds music, Bluetooth, downloads, the file tray, screenshots and clipboard history (⌘⇧V). It appears only on the built-in display of a Mac with a notch.
 - Without an Apple Development certificate the build is signed ad hoc, and macOS asks for the Accessibility permission again after every build.
@@ -59,7 +63,7 @@ git clone https://github.com/Neon3579/Mactatus.git
 cd Mactatus && scripts/run.sh
 ```
 
-- 메뉴바의 **AI 사용량**·**시스템** 아이콘: 가장 빠듯한 한도와 CPU·메모리·GPU·디스크·네트워크·배터리를 보여 줍니다. 누르면 자세히 보입니다.
+- **메뉴바 아이콘 두 개**: AI 사용량은 가장 빠듯한 한도를, 시스템은 CPU 그래프를 보여 줍니다. 누르면 모든 한도나 메모리·GPU·디스크·네트워크·배터리까지 볼 수 있습니다.
 - **서랍(⌄)**: 다른 앱의 메뉴바 아이콘을 모아 보여 주고, 시스템 설정 → 메뉴 막대에서 꺼 둔 아이콘도 눌러 열 수 있습니다. 손쉬운 사용 권한이 필요합니다.
 - **노치**: 음악·블루투스·다운로드·파일 트레이·스크린샷·클립보드 기록(⌘⇧V). 노치가 있는 맥의 내장 화면에서만 보입니다.
 - Apple Development 인증서가 없으면 임시 서명으로 만들어지고, 빌드할 때마다 손쉬운 사용 권한을 다시 켜야 합니다.
