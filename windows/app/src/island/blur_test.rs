@@ -1,7 +1,11 @@
 use super::*;
-use crate::gfx::Color;
+use crate::gfx::{Color, Rect};
+use windows::Win32::Foundation::{COLORREF, SIZE};
 use windows::Win32::Graphics::Dwm::DwmFlush;
-use windows::Win32::Graphics::Gdi::{BitBlt, CAPTUREBLT, GetDC, ReleaseDC, SRCCOPY};
+use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, BitBlt, CAPTUREBLT, GetDC, HDC, ReleaseDC, SRCCOPY};
+use windows::Win32::UI::WindowsAndMessaging::{
+    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ULW_ALPHA, UpdateLayeredWindow, WS_EX_TOPMOST,
+};
 
 struct Window(HWND);
 impl Drop for Window {
