@@ -1,0 +1,137 @@
+# Windows 새 버전을 GitHub 릴리즈로 올린다. Actions 탭에서 직접 눌러야만 돈다(순서는 windows/README.md의 "새 버전 올리기").
+# 버전은 windows/Cargo.toml에서, 설명은 windows/releases/v<버전>.md에서 읽는다. 하나라도 실패하면 아무것도 올리지 않는다.
+name: Windows 릴리즈
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 두 번 눌러도 차례로 돈다(뒤의 것은 이미 올린 버전이라 멈춘다)
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  build:
+    name: 만들고 시험하기
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-gnu
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 올릴 수 있는 버전인지 보기
+        id: check
+        run: |
+          $version = if ((Get-Content Cargo.toml -Raw) -match '(?m)^version = "(\d+\.\d+\.\d+)"') { $Matches[1] }
+          $identity = ([xml](Get-Content app/identity/AppxManifest.xml -Raw)).Package.Identity.Version
+          $problem =
+            if ($env:GITHUB_REF -ne 'refs/heads/main') { 'main 브랜치에서만 올릴 수 있어요.' }
+            elseif (-not $version) { 'windows/Cargo.toml에서 버전을 찾지 못했어요.' }
+            elseif ($identity -ne "$version.0") { "windows/app/identity/AppxManifest.xml의 버전($identity)을 $version.0으로 맞춰 주세요." }
+            elseif (-not (Test-Path "releases/v$version.md")) { "설명 글 windows/releases/v$version.md를 먼저 써 주세요." }
+            elseif (git ls-remote origin "refs/tags/v$version") { "v$version 릴리즈는 이미 있어요. 버전을 올린 뒤 다시 실행해 주세요." }
+          if ($problem) { "::error::$problem"; exit 1 }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Rust 설치
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          rustc --version
+
+      - name: 테스트
+        shell: cmd
+        run: call test.cmd --locked
+
+      - name: 앱 만들기
+        shell: cmd
+        run: call build.cmd
+
+      - name: ZIP 만들기
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          $name = "Mactatus-v$env:VERSION-windows-x64"
+          $folder = "$env:RUNNER_TEMP/$name"
+          $null = New-Item -ItemType Directory "$folder/app", build/release
+          Copy-Item build/Mactatus/*, register-identity.cmd, register-identity.ps1 $folder
+          Copy-Item app/identity "$folder/app" -Recurse
+          # ZIP 안에서도 README의 그림과 링크가 열리게 이 버전의 인터넷 주소로 바꾼다
+          $site = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"
+          $readme = Get-Content ../README.md -Raw
+          $readme = $readme -replace '\]\((?!https?://|#)', "]($site/blob/v$env:VERSION/"
+          $readme = $readme -replace 'src="(?!https?://)', "src=`"$site/raw/v$env:VERSION/"
+          Set-Content "$folder/README.md" $readme -NoNewline
+          Compress-Archive $folder "build/release/$name.zip"
+          $hash = (Get-FileHash "build/release/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          Set-Content "build/release/$name.zip.sha256" "$hash  $name.zip`n" -NoNewline
+          Copy-Item "releases/v$env:VERSION.md" build/release/notes.md
+
+      - name: ZIP을 풀어 써 보기
+        timeout-minutes: 5
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          # 빈칸과 한글이 있는 폴더에서도 되는지 본다
+          $name = "Mactatus-v$env:VERSION-windows-x64"
+          Expand-Archive "build/release/$name.zip" "$env:RUNNER_TEMP\새 폴더"
+          $folder = "$env:RUNNER_TEMP\새 폴더\$name"
+          (Get-ChildItem $folder -Recurse -File).FullName
+
+          if ((Get-Item "$folder\Mactatus.exe").VersionInfo.ProductVersion -ne $env:VERSION) { throw '실행 파일의 버전이 달라요.' }
+          $app = Start-Process "$folder\Mactatus.exe" -PassThru
+          $null = $app.Handle
+          Start-Sleep -Seconds 5
+          .\measure.ps1 -Seconds 5 -CheckIsland | Format-List
+          taskkill /pid $app.Id
+          if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
+          if ($app.ExitCode -ne 0) { throw "앱이 비정상으로 꺼졌어요(종료 코드 $($app.ExitCode))." }
+
+          # 실시간 알림 등록과 해제: 개발자 모드 방식으로 한 번, 로컬 서명 방식으로 한 번
+          foreach ($option in @(), @('-ForceSigned')) {
+            & "$folder\register-identity.cmd" -NoRestart @option
+            if ($LASTEXITCODE -ne 0) { throw '실시간 알림을 등록하지 못했어요.' }
+            & "$folder\register-identity.cmd" -Uninstall -NoRestart
+            powershell -NoProfile -Command 'exit @(Get-AppxPackage Mactatus.Windows).Count'
+            if ($LASTEXITCODE -ne 0) { throw '실시간 알림 등록이 지워지지 않았어요.' }
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: windows/build/release
+          if-no-files-found: error
+
+  publish:
+    name: 릴리즈 올리기
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 릴리즈를 쓸 권한은 이 작업에만 준다
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+
+      - name: 릴리즈 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          zip="Mactatus-v$VERSION-windows-x64.zip"
+          sha256sum --check "$zip.sha256"
+          url=$(gh release create "v$VERSION" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Mactatus v$VERSION for Windows x64" --notes-file notes.md)
+          echo "[v$VERSION 릴리즈]($url)를 올렸어요." >> "$GITHUB_STEP_SUMMARY"

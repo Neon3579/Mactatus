@@ -122,6 +122,16 @@ cargo test -p mactatus-core -p mactatus
 | `Mactatus.exe --snapshot <폴더>` | 아래 "화면 확인" |
 | `Mactatus.exe --metrics-detail` | 아래 "성능 확인" |
 
+## 새 버전 올리기
+
+릴리즈 ZIP은 PC가 아니라 GitHub의 Windows에서 만든다. PC의 경로가 실행 파일에 섞이지 않고, 늘 같은 시험을 거쳐 올라간다.
+
+1. `Cargo.toml`과 `app\identity\AppxManifest.xml`(뒤에 `.0`을 붙인 네 자리)의 버전을 올리고, `build.cmd`를 한 번 돌려 `Cargo.lock`도 맞춘다.
+2. `releases\v<버전>.md`에 설명 글을 쓴다. 앞 버전의 글을 복사해 바뀐 점과 버전 번호를 고치면 된다.
+3. `main`에 합친 뒤 Actions 탭의 [Windows 릴리즈](https://github.com/Neon3579/Mactatus/actions/workflows/release.yml)에서 **Run workflow**를 누른다(브랜치는 `main`).
+
+그러면 [release.yml](../.github/workflows/release.yml)이 테스트와 빌드를 하고 ZIP을 만든다. 그 ZIP을 풀어 켜고 끄기, 실시간 알림 등록과 해제까지 해 본 뒤 태그와 릴리즈를 만든다. 버전이 서로 다르거나, 설명 글이 없거나, 이미 올린 버전이면 아무것도 올리지 않고 멈춘다.
+
 ## 화면 확인(스냅숏)
 
 ```bat
@@ -179,6 +189,7 @@ build\Mactatus\Mactatus.exe --snapshot snapshots
 windows/
 ├─ Cargo.toml                Rust 작업 공간(core · app)
 ├─ build.cmd · run.cmd · test.cmd
+├─ releases/                 릴리즈 설명 글(버전마다 하나)
 ├─ core/                     Windows API 없는 부분(어디서나 cargo test)
 │  └─ src/                   사용량 파서·조회·알림 계획, 측정 계산·표시 형식, 설정·설정 화면 항목(settings_ui),
 │                            단축키 글자, 아일랜드 규칙(크기·사용 안내·음악·다운로드·트레이·클립보드·블루투스)
