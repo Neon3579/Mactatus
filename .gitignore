@@ -16,3 +16,6 @@ build/
 
 # Rust(Windows 버전)
 target/
+
+# --snapshot으로 만든 화면 그림(실제 사용량이 보이므로 올리지 않는다)
+snapshots/
