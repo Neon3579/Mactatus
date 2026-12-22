@@ -14,7 +14,7 @@ use crate::image::Image;
 use crate::modules::Modules;
 
 use super::ui::{GlassStyle, Hit, Interaction, Palette, Target, Ui};
-use super::{bluetooth_tab, clipboard_tab, files_tab, media_tab, notifications_tab, system_tab, usage_tab};
+use super::{bluetooth_tab, clipboard_tab, files_tab, guide_tab, media_tab, notifications_tab, system_tab, usage_tab};
 
 /// 펼친 화면의 탭.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -28,9 +28,12 @@ pub enum Tab {
     Screenshots,
     Clipboard,
     Bluetooth,
+    /// 사용 안내(탭 줄에는 없다)
+    Guide,
 }
 
 impl Tab {
+    /// 탭 줄에 놓는 것(순서대로)
     pub const ALL: [Tab; 8] =
         [Tab::Usage, Tab::System, Tab::Notifications, Tab::Media, Tab::Downloads, Tab::FileTray, Tab::Clipboard, Tab::Bluetooth];
 
@@ -45,6 +48,7 @@ impl Tab {
             Tab::Screenshots => "스크린샷",
             Tab::Clipboard => "클립보드",
             Tab::Bluetooth => "블루투스",
+            Tab::Guide => "사용 안내",
         }
     }
 
@@ -60,6 +64,7 @@ impl Tab {
             Tab::Screenshots => '\u{E9A6}',
             Tab::Clipboard => '\u{E77F}',
             Tab::Bluetooth => '\u{E702}',
+            Tab::Guide => '\u{E897}',
         }
     }
 }
@@ -71,6 +76,8 @@ pub struct IslandData<'a> {
     pub snapshot: Option<&'a SystemSnapshot>,
     pub history: &'a MetricsHistory,
     pub modules: &'a Modules,
+    /// 단축키를 다른 앱이 쓰고 있어서 등록하지 못했는지
+    pub hotkey_failed: bool,
     /// UTC 밀리초
     pub now: i64,
 }
@@ -435,6 +442,8 @@ pub struct IslandView {
     pub composing: String,
     pub clip_filter: u8,
     pub clip_preview: Option<clipboard_tab::Preview>,
+    /// 고정하지 않은 클립보드 기록을 지울지 묻는 중
+    pub clip_clearing: bool,
     /// 탭 내용 스크롤(DIP)
     pub scroll: f32,
     /// 미니 모양 폭(목표)
@@ -461,7 +470,19 @@ impl IslandView {
             composing: &self.composing,
             filter: self.clip_filter,
             preview: self.clip_preview.as_ref(),
+            clearing: self.clip_clearing,
         }
+    }
+
+    /// 글자가 없어서 이름 풍선을 띄울 버튼인지.
+    pub fn has_tip(&self, target: Target) -> bool {
+        self.hits.iter().any(|hit| hit.tip && hit.target == target)
+    }
+
+    /// 이름을 보여줄 버튼: 마우스를 올려 둔 것, 없으면 키보드 초점이 있는 것(고른 탭은 내용의 제목이 곧 이름이다).
+    fn tip(&self) -> Option<Target> {
+        let Interaction { tip, focus, show_focus, .. } = self.interaction;
+        tip.or_else(|| focus.filter(|focus| show_focus && self.selected.map(Target::Tab) != Some(*focus)))
     }
 
     /// 미니 폭과 펼친 높이를 다시 잰다(값·탭이 바뀔 때).
@@ -473,7 +494,7 @@ impl IslandView {
         if self.flash.is_none() { self.base_width = self.compact_width; }
         if let Some(tab) = self.selected {
             let width = EXPANDED_WIDTH as f32 - BODY_PADDING.0 - BODY_PADDING.2;
-            let height = paint_tab(ui, data, self.clipboard_query(), tab, 0.0, 0.0, width);
+            let height = self.paint_tab(ui, data, tab, 0.0, 0.0, width);
             self.content_height = BODY_PADDING.1 + height + BODY_PADDING.3;
             self.expanded_height = layout::expanded_height(f64::from(HEADER_HEIGHT + self.content_height)) as f32;
         }
@@ -581,6 +602,12 @@ impl IslandView {
             let slide = 8.0 * (1.0 - t).powi(3);
             let origin = Rect::new(shape.center_x() - EXPANDED_WIDTH as f32 / 2.0, shape.y - slide, EXPANDED_WIDTH as f32, self.expanded_height);
             self.paint_expanded(ui, data, tab, origin, shape);
+            if self.expanded
+                && t >= 1.0
+                && let Some(target) = self.tip()
+            {
+                ui.name_tip(target, shape);
+            }
         }
         ui.set_opacity(1.0);
         ui.pop_clip();
@@ -734,7 +761,7 @@ impl IslandView {
         for (index, each) in data.tabs().into_iter().enumerate() {
             let rect = Rect::new(area.x + 12.0 + index as f32 * TAB_WIDTH, area.y + 8.0, TAB_WIDTH, TAB_HEIGHT);
             if interactive {
-                ui.subtle_button(rect, Target::Tab(each), each.title(), each == tab);
+                ui.unlabeled_button(rect, Target::Tab(each), each.title(), each == tab);
             } else if each == tab {
                 let r = match palette.glass {
                     GlassStyle::Liquid => 10.0,
@@ -758,7 +785,7 @@ impl IslandView {
         }
         let settings = Rect::new(area.right() - 12.0 - TAB_WIDTH, area.y + 8.0, TAB_WIDTH, TAB_HEIGHT);
         if interactive {
-            ui.subtle_button(settings, Target::Settings, "설정", false);
+            ui.unlabeled_button(settings, Target::Settings, "설정", false);
         }
         ui.glyph(GLYPH_SETTINGS, settings, 16.0, palette.secondary);
 
@@ -777,7 +804,7 @@ impl IslandView {
         let y = viewport.y + BODY_PADDING.1 - self.scroll;
         let width = area.w - BODY_PADDING.0 - BODY_PADDING.2;
         let kept = ui.hits.len();
-        paint_tab(ui, data, self.clipboard_query(), tab, x, y, width);
+        self.paint_tab(ui, data, tab, x, y, width);
         if !interactive {
             // 접히는 중에는 누를 수 없게 자리를 남기지 않는다
             ui.hits.truncate(kept);
@@ -796,6 +823,21 @@ impl IslandView {
             }
         }
     }
+
+    /// 탭 내용을 그리고(또는 재고) 높이를 돌려준다.
+    fn paint_tab(&self, ui: &mut Ui, data: &IslandData, tab: Tab, x: f32, y: f32, width: f32) -> f32 {
+        match tab {
+            Tab::Usage => usage_tab::paint(ui, data, x, y, width),
+            Tab::System => system_tab::paint(ui, data, x, y, width),
+            Tab::Notifications => notifications_tab::paint(ui, data, x, y, width),
+            Tab::Media => media_tab::paint(ui, data, x, y, width),
+            Tab::Downloads => files_tab::downloads(ui, data, x, y, width),
+            Tab::FileTray => files_tab::tray(ui, data, x, y, width),
+            Tab::Screenshots | Tab::Clipboard => clipboard_tab::paint(ui, data, self.clipboard_query(), x, y, width),
+            Tab::Bluetooth => bluetooth_tab::paint(ui, data, x, y, width),
+            Tab::Guide => guide_tab::paint(ui, data, x, y, width),
+        }
+    }
 }
 
 /// 오디오 파형(lllll) 표시(가운데 정렬된 막대 5개, 대기 중 CPU를 쓰지 않게 정적으로 그린다).
@@ -806,20 +848,6 @@ fn audio_waveform(ui: &Ui, x: f32, center_y: f32, color: Color) {
             1.0,
             color,
         );
-    }
-}
-
-/// 탭 내용을 그리고(또는 재고) 높이를 돌려준다. `search`는 (클립보드 검색어, 조합 중인 글자).
-fn paint_tab(ui: &mut Ui, data: &IslandData, search: clipboard_tab::Query<'_>, tab: Tab, x: f32, y: f32, width: f32) -> f32 {
-    match tab {
-        Tab::Usage => usage_tab::paint(ui, data, x, y, width),
-        Tab::System => system_tab::paint(ui, data, x, y, width),
-        Tab::Notifications => notifications_tab::paint(ui, data, x, y, width),
-        Tab::Media => media_tab::paint(ui, data, x, y, width),
-        Tab::Downloads => files_tab::downloads(ui, data, x, y, width),
-        Tab::FileTray => files_tab::tray(ui, data, x, y, width),
-        Tab::Screenshots | Tab::Clipboard => clipboard_tab::paint(ui, data, search, x, y, width),
-        Tab::Bluetooth => bluetooth_tab::paint(ui, data, x, y, width),
     }
 }
 
@@ -895,7 +923,7 @@ fn summary_periods_show_only_matching_windows() {
     }), 1);
     for (period, expected) in [(0, 0.86), (1, 0.23), (2, 0.86)] {
         let settings = Settings { island_slots: [5, 4, 0, 0], island_periods: [1, period, 0], ..Default::default() };
-        let data = IslandData { modules: &modules, usage: &usage, snapshot: None, history: &Default::default(), settings: &settings, now: 1 };
+        let data = IslandData { modules: &modules, usage: &usage, snapshot: None, history: &Default::default(), settings: &settings, hotkey_failed: false, now: 1 };
         let overview = Overview::from(&data);
         assert!(matches!(overview.parts[0], ("Codex", SummaryValue::Ratio(Some(v)), Tab::Usage) if v == expected));
         assert!(matches!(overview.parts[1], ("Claude", SummaryValue::Ratio(None), Tab::Usage)));
@@ -964,7 +992,7 @@ fn notification_hover_stays_inside_rounded_edge() {
     modules.notifications = Some(Notifications::sample(12));
     let data = IslandData {
         modules: &modules, usage: &Default::default(), snapshot: None, history: &Default::default(),
-        settings: &Settings::default(), now: 1000,
+        settings: &Settings::default(), hotkey_failed: false, now: 1000,
     };
     let mut view = IslandView::new();
     view.selected = Some(Tab::Notifications);
@@ -993,5 +1021,66 @@ fn notification_hover_stays_inside_rounded_edge() {
         assert!(before != after);
         let start = ((height - 8) * width * scale * scale * 4) as usize;
         assert!(before[start..] == after[start..]);
+    }
+}
+
+/// 그림만 있는 버튼은 모두 이름이 뜨고, 글자가 보이는 버튼은 뜨지 않는다.
+#[test]
+fn buttons_without_text_show_their_name() {
+    let gfx = crate::gfx::Gfx::new().unwrap();
+    let modules = Modules::sample(100_000_000);
+    let settings = Settings::default();
+    let data = IslandData {
+        usage: &Default::default(), settings: &settings, snapshot: None, history: &Default::default(), modules: &modules, hotkey_failed: false, now: 100_000_000,
+    };
+    let shape = Rect::new(0.0, 0.0, EXPANDED_WIDTH as f32, layout::EXPANDED_MAX_HEIGHT as f32);
+    let page = |tab, pointer| {
+        let mut view = IslandView { expanded: true, selected: Some(tab), ..IslandView::new() };
+        view.interaction.pointer = pointer;
+        let palette = Palette::DARK;
+        view.measure(&mut Ui::measuring(&gfx, &palette, &Interaction::default()), &data);
+        let mut ui = Ui::measuring(&gfx, &palette, &view.interaction);
+        view.paint(&mut ui, &data, shape, 1.0);
+        ui.hits
+    };
+    let names = |hits: &[Hit], tip: bool| hits.iter().filter(|hit| hit.tip == tip).map(|hit| hit.name.clone()).collect::<Vec<_>>();
+
+    let mut tabs: Vec<String> = data.tabs().into_iter().map(|tab| tab.title().to_owned()).collect();
+    tabs.push("설정".to_owned());
+    let expect = |more: &[&str]| tabs.iter().cloned().chain(more.iter().map(|name| (*name).to_owned())).collect::<Vec<_>>();
+    assert_eq!(names(&page(Tab::Usage, None), true), expect(&["지금 새로 고침"]));
+    assert_eq!(names(&page(Tab::Clipboard, None), true), expect(&["목록으로 보기", "스크린샷 폴더", "고정하지 않은 기록 지우기"]));
+    let words = names(&page(Tab::Clipboard, None), false);
+    assert!(words.iter().any(|name| name == "이미지"), "글자가 보이는 분류 버튼: {words:?}");
+
+    // 줄 위에 마우스를 올려야 나오는 버튼
+    let row = page(Tab::Downloads, None).into_iter().find(|hit| matches!(hit.target, Target::Item(..))).unwrap().rect;
+    assert_eq!(names(&page(Tab::Downloads, Some((row.x + 20.0, row.center_y()))), true), expect(&["폴더에서 보기"]));
+}
+
+/// 안내는 스크롤하지 않아도 닫는 버튼까지 보여야 한다.
+#[test]
+fn the_guide_fits_without_scrolling() {
+    let gfx = crate::gfx::Gfx::new().unwrap();
+    let modules = Modules::sample(0);
+    for island_on_desktop in [true, false] {
+        let settings = Settings { island_on_desktop, ..Settings::default() };
+        for hotkey_failed in [false, true] {
+            let data = IslandData {
+                usage: &Default::default(), settings: &settings, snapshot: None, history: &Default::default(), modules: &modules, hotkey_failed, now: 0,
+            };
+            assert!(modules.has(Tab::Guide) && !data.tabs().contains(&Tab::Guide), "열 수는 있지만 탭 줄에는 없음");
+            let mut view = IslandView { expanded: true, selected: Some(Tab::Guide), ..IslandView::new() };
+            let palette = Palette::DARK;
+            view.measure(&mut Ui::measuring(&gfx, &palette, &Interaction::default()), &data);
+            assert_eq!(view.max_scroll(), 0.0);
+            let shape = Rect::new(0.0, 0.0, EXPANDED_WIDTH as f32, view.expanded_height);
+            let mut ui = Ui::measuring(&gfx, &palette, &view.interaction);
+            view.paint(&mut ui, &data, shape, 1.0);
+            for target in [guide_tab::START, guide_tab::SETTINGS] {
+                let button = ui.hits.iter().find(|hit| hit.target == target).unwrap();
+                assert!(button.focusable && button.rect.bottom() <= shape.bottom() - 8.0);
+            }
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! 클립보드 탭: 검색 칸 · 고정하지 않은 기록 지우기 · 기록(고정한 것이 위). 누르면 다시 복사한다.
+//! 클립보드 탭: 검색 칸 · 고정하지 않은 기록 지우기(한 번 묻는다) · 기록(고정한 것이 위). 누르면 다시 복사한다.
 
 use mactatus_core::island::clipboard::ClipboardKind;
 use mactatus_core::island::clipboard_list::{self, Kind, Row, Screenshot};
@@ -19,6 +19,12 @@ const GLYPH_PIN: char = '\u{E718}';
 const GLYPH_DOCUMENT: char = '\u{E8A5}';
 const ROW_HEIGHT: f32 = 46.0;
 const SEARCH_WIDTH: f32 = 180.0;
+const ANSWER_WIDTH: f32 = 64.0;
+
+/// 고정하지 않은 기록 지우기: 먼저 묻고, 답을 고르면 지우거나 그만둔다.
+pub const CLEAR: Target = Target::Action(Tab::Clipboard, 0);
+pub const CLEAR_YES: Target = Target::Action(Tab::Clipboard, 3);
+pub const CLEAR_NO: Target = Target::Action(Tab::Clipboard, 4);
 
 #[derive(Default)]
 pub struct Query<'a> {
@@ -26,16 +32,18 @@ pub struct Query<'a> {
     pub composing: &'a str,
     pub filter: u8,
     pub preview: Option<&'a Preview>,
+    /// 지울지 묻는 중
+    pub clearing: bool,
 }
 
 pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, width: f32) -> f32 {
-    let Query { search, composing, filter, preview } = query;
+    let Query { search, composing, filter, preview, clearing } = query;
     let module = data.modules.clipboard.as_ref();
     let shots = data.modules.screenshots.as_ref();
     let grid = data.settings.clipboard_grid;
     let palette = *ui.palette;
 
-    // 머리: 제목 · 검색 칸 · 지우기
+    // 머리: 제목 · 검색 칸 · 지우기(지울지 묻는 동안에는 그 자리에 질문)
     let mut right = x + width;
     let toggle = Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT);
     ui.icon_button(toggle, Target::Action(Tab::Clipboard, 1), if grid { '\u{E8FD}' } else { '\u{E80A}' }, 15.0,
@@ -45,50 +53,28 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
         ui.icon_button(Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT), Target::Action(Tab::Screenshots, 0), '\u{E8B7}', 15.0, "스크린샷 폴더");
         right -= 36.0;
     }
-    if module.is_some_and(|m| m.items.iter().any(|item| !item.is_pinned)) {
-        let clear = Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT);
-        ui.icon_button(clear, Target::Action(Tab::Clipboard, 0), GLYPH_CLEAR, 14.0, "고정하지 않은 기록 지우기");
-        right = clear.x - 4.0;
-    }
-    let field = Rect::new(right - SEARCH_WIDTH, y, SEARCH_WIDTH, HEADER_HEIGHT);
-    let focused = ui.has_focus(Target::Search);
-    let state = ui.hit(field, Target::Search, "클립보드 기록 검색", true);
-    let field_r = match palette.glass {
-        GlassStyle::Liquid => field.h / 2.0,
-        GlassStyle::Frosted => 8.0,
-        GlassStyle::None => 4.0,
-    };
-    ui.fill_rounded(field, field_r, if state.hovered || focused { palette.button_hover } else { palette.button });
-    if palette.glass == GlassStyle::Liquid {
-        ui.glass_edge(field, field_r, if focused || state.hovered { 0.95 } else { 0.65 });
+    let unpinned = unpinned(data);
+    let clear = Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT);
+    if clearing && unpinned > 0 {
+        // 지우기 버튼 자리에는 취소가 온다(잇달아 눌러도 지워지지 않게)
+        let no = Rect { x: clear.right() - ANSWER_WIDTH, w: ANSWER_WIDTH, ..clear };
+        let yes = Rect { x: no.x - 4.0 - ANSWER_WIDTH, ..no };
+        ui.standard_button(yes, CLEAR_YES, "지우기");
+        ui.standard_button(no, CLEAR_NO, "취소");
+        let question = format!("고정하지 않은 기록 {unpinned}개를 지울까요?");
+        heading(ui, &question, Some("되돌릴 수 없어요."), x, y, yes.x - x - 8.0, HEADER_HEIGHT);
     } else {
-        ui.stroke_rounded(field, field_r, palette.button_stroke, 1.0);
+        if unpinned > 0 {
+            ui.icon_button(clear, CLEAR, GLYPH_CLEAR, 14.0, "고정하지 않은 기록 지우기");
+            right = clear.x - 4.0;
+        }
+        let field = Rect::new(right - SEARCH_WIDTH, y, SEARCH_WIDTH, HEADER_HEIGHT);
+        search_field(ui, field, search, composing);
+        heading(ui, "클립보드", None, x, y, field.x - x - 8.0, HEADER_HEIGHT);
     }
-    if focused && palette.glass != GlassStyle::Liquid {
-        // 글자를 받는 중: 아래쪽에 강조 선(Fluent 입력 칸)
-        ui.fill_rounded(Rect::new(field.x + 1.0, field.bottom() - 2.0, field.w - 2.0, 2.0), 1.0, palette.focus);
-    }
-    let font = Font::text(12.5);
-    ui.glyph(GLYPH_SEARCH, Rect::new(field.x + 8.0, field.y, 14.0, field.h), 12.0, palette.secondary);
-    let text_rect = Rect::new(field.x + 28.0, field.y, field.w - 36.0, field.h);
-    let shown = format!("{search}{composing}");
-    if shown.is_empty() {
-        ui.text("검색", text_rect, font, palette.tertiary, Align::Start);
-    } else {
-        ui.text(&shown, text_rect, font, palette.text, Align::Start);
-    }
-    let typed = if shown.is_empty() { 0.0 } else { ui.text_width(&shown, font).min(text_rect.w) };
-    if !composing.is_empty() {
-        // 조합 중인 글자에는 밑줄
-        let start = text_rect.x + ui.text_width(search, font).min(text_rect.w);
-        ui.fill_rounded(Rect::new(start, field.bottom() - 8.0, (text_rect.x + typed - start).max(0.0), 1.0), 0.5, palette.text);
-    }
-    if focused {
-        ui.fill_rounded(Rect::new(text_rect.x + typed, field.y + 8.0, 1.0, field.h - 16.0), 0.5, palette.text);
-    }
-    heading(ui, "클립보드", None, x, y, field.x - x - 8.0, HEADER_HEIGHT);
     let mut cy = y + HEADER_HEIGHT + 8.0;
 
+    let font = Font::text(12.5);
     let mut fx = x;
     for (i, label) in ["전체", "이미지", "스크린샷", "텍스트", "링크", "파일", "고정"].into_iter().enumerate() {
         let selected = filter == i as u8;
@@ -170,6 +156,50 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
     cy - y
 }
 
+/// 고정하지 않은 기록 수(지우기 버튼이 지울 것).
+pub fn unpinned(data: &IslandData) -> usize {
+    data.modules.clipboard.as_ref().map_or(0, |module| module.items.iter().filter(|item| !item.is_pinned).count())
+}
+
+fn search_field(ui: &mut Ui, field: Rect, search: &str, composing: &str) {
+    let palette = *ui.palette;
+    let focused = ui.has_focus(Target::Search);
+    let state = ui.hit(field, Target::Search, "클립보드 기록 검색", true);
+    let radius = match palette.glass {
+        GlassStyle::Liquid => field.h / 2.0,
+        GlassStyle::Frosted => 8.0,
+        GlassStyle::None => 4.0,
+    };
+    ui.fill_rounded(field, radius, if state.hovered || focused { palette.button_hover } else { palette.button });
+    if palette.glass == GlassStyle::Liquid {
+        ui.glass_edge(field, radius, if focused || state.hovered { 0.95 } else { 0.65 });
+    } else {
+        ui.stroke_rounded(field, radius, palette.button_stroke, 1.0);
+    }
+    if focused && palette.glass != GlassStyle::Liquid {
+        // 글자를 받는 중: 아래쪽에 강조 선(Fluent 입력 칸)
+        ui.fill_rounded(Rect::new(field.x + 1.0, field.bottom() - 2.0, field.w - 2.0, 2.0), 1.0, palette.focus);
+    }
+    let font = Font::text(12.5);
+    ui.glyph(GLYPH_SEARCH, Rect::new(field.x + 8.0, field.y, 14.0, field.h), 12.0, palette.secondary);
+    let text_rect = Rect::new(field.x + 28.0, field.y, field.w - 36.0, field.h);
+    let shown = format!("{search}{composing}");
+    if shown.is_empty() {
+        ui.text("검색", text_rect, font, palette.tertiary, Align::Start);
+    } else {
+        ui.text(&shown, text_rect, font, palette.text, Align::Start);
+    }
+    let typed = if shown.is_empty() { 0.0 } else { ui.text_width(&shown, font).min(text_rect.w) };
+    if !composing.is_empty() {
+        // 조합 중인 글자에는 밑줄
+        let start = text_rect.x + ui.text_width(search, font).min(text_rect.w);
+        ui.fill_rounded(Rect::new(start, field.bottom() - 8.0, (text_rect.x + typed - start).max(0.0), 1.0), 0.5, palette.text);
+    }
+    if focused {
+        ui.fill_rounded(Rect::new(text_rect.x + typed, field.y + 8.0, 1.0, field.h - 16.0), 0.5, palette.text);
+    }
+}
+
 fn label(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "텍스트",
@@ -230,7 +260,7 @@ fn combined_tab_keeps_both_sources_independent() {
     let history = Default::default();
     let settings = mactatus_core::settings::Settings::default();
     let items = |modules: &Modules, filter, search: &str| {
-        let data = IslandData { usage: &usage, settings: &settings, snapshot: None, history: &history, modules, now: 100_000_000 };
+        let data = IslandData { usage: &usage, settings: &settings, snapshot: None, history: &history, modules, hotkey_failed: false, now: 100_000_000 };
         assert!(!data.tabs().contains(&Tab::Screenshots));
         assert_eq!(data.tabs().contains(&Tab::Clipboard), modules.clipboard.is_some() || modules.screenshots.is_some());
         let state = Interaction::default();
@@ -257,4 +287,45 @@ fn combined_tab_keeps_both_sources_independent() {
     clip.items = (0..200).map(|i| mactatus_core::island::clipboard::ClipboardItem::from_text(i.to_string(), i)).collect();
     assert_eq!(items(&modules, 0, ""), VISIBLE_ROWS);
     assert_eq!(items(&modules, 0, "100"), 1, "표시 개수 제한 전에 검색");
+}
+
+/// 지우기는 한 번 묻고, 버튼이 있던 자리에는 취소가 와서 잇달아 눌러도 지워지지 않는다. 아래 내용은 움직이지 않는다.
+#[test]
+fn clearing_asks_first_without_moving_the_page() {
+    use super::ui::{Hit, Interaction, Palette};
+    use crate::modules::Modules;
+    let mut modules = Modules::sample(100_000_000);
+    let gfx = crate::gfx::Gfx::new().unwrap();
+    let settings = mactatus_core::settings::Settings::default();
+    let page = |modules: &Modules, clearing| -> (Vec<Hit>, f32) {
+        let data = IslandData {
+            usage: &Default::default(), settings: &settings, snapshot: None, history: &Default::default(), modules, hotkey_failed: false, now: 100_000_000,
+        };
+        let state = Interaction::default();
+        let mut ui = Ui::measuring(&gfx, &Palette::DARK, &state);
+        let height = paint(&mut ui, &data, Query { clearing, ..Default::default() }, 0.0, 0.0, 568.0);
+        (ui.hits, height)
+    };
+    let find = |hits: &[Hit], target| hits.iter().find(|hit| hit.target == target).map(|hit| hit.rect);
+    for screenshots in [true, false] {
+        if !screenshots {
+            modules.screenshots = None;
+        }
+        let (before, height) = page(&modules, false);
+        let (asking, asking_height) = page(&modules, true);
+        let clear = find(&before, CLEAR).unwrap();
+        assert!(find(&before, CLEAR_YES).is_none() && find(&before, CLEAR_NO).is_none());
+        assert!(find(&asking, CLEAR).is_none() && find(&asking, Target::Search).is_none());
+        let (yes, no) = (find(&asking, CLEAR_YES).unwrap(), find(&asking, CLEAR_NO).unwrap());
+        assert!(yes.intersect(&clear).w == 0.0 && no.contains(clear.x, clear.y) && no.right() >= clear.right(), "{clear:?} {yes:?} {no:?}");
+        assert_eq!(height, asking_height);
+        let rows = |hits: &[Hit]| hits.iter().filter(|hit| matches!(hit.target, Target::Item(..))).map(|hit| hit.rect).collect::<Vec<_>>();
+        assert_eq!(rows(&before), rows(&asking));
+    }
+    // 고정한 기록만 남으면 지울 것도 물을 것도 없다
+    modules.clipboard.as_mut().unwrap().items.retain(|item| item.is_pinned);
+    for clearing in [false, true] {
+        let (hits, _) = page(&modules, clearing);
+        assert!(find(&hits, CLEAR).is_none() && find(&hits, CLEAR_YES).is_none() && find(&hits, Target::Search).is_some());
+    }
 }

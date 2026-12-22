@@ -8,6 +8,7 @@
 //!   접으면 원래 앱에 키보드를 돌려준다
 //! - 전체 화면 앱이 아일랜드가 있는 모니터를 덮으면 숨는다
 //! - 펼친 동안에는 항상 맨 위에 두고, 접히는 장면이 끝나면 바로 바탕화면 높이로 복귀한다. 설정에서 끄면 늘 맨 위
+//! - 처음 켜면 사용 안내(guide_tab.rs)를 펼친다. 마우스가 벗어나거나 다른 곳을 눌러도 접지 않고, 닫으면 앱에 알린다
 //!
 //! 창은 지금 모양 크기 그대로인 레이어드 창이다(Direct2D 소프트웨어로 그려 UpdateLayeredWindow로 올림).
 //! 모서리 밖 투명한 곳은 클릭이 아래 창으로 가고, 눌러도 다른 창의 포커스를 빼앗지 않으며(WS_EX_NOACTIVATE),
@@ -24,6 +25,7 @@ mod files_tab;
 mod flash;
 mod frame_clock;
 mod fullscreen;
+mod guide_tab;
 mod hotzone;
 pub use hotzone::OUTSIDE_CLICK;
 mod keyboard;
@@ -90,6 +92,8 @@ const TIMER_CLOCK: usize = 5;
 /// 맨 위로 올린 아일랜드를 바탕화면 높이로 내릴 때가 됐는지 본다
 const TIMER_SINK: usize = 6;
 const TIMER_VISIBILITY: usize = 7;
+/// 마우스를 올려 둔 버튼의 이름을 띄울 때가 됨
+const TIMER_TIP: usize = 8;
 
 /// AI 사용량 탭의 "n분 전 업데이트"·리셋까지 남은 시간, 목록의 "n분 전"
 const CLOCK_MS: u32 = 30_000;
@@ -131,6 +135,8 @@ pub enum Command {
     DropFiles,
     /// 보이는 탭이 바뀜(`None`이면 접힘)
     TabChanged(Option<Tab>),
+    /// 사용 안내를 닫음(다음부터는 저절로 띄우지 않는다)
+    GuideClosed,
     /// 전체 화면 앱 때문에 숨거나 다시 보임
     VisibilityChanged,
 }
@@ -172,6 +178,12 @@ pub struct Island {
     active: bool,
     /// 열려 있는 오른쪽 클릭 메뉴·끌기 수(그동안 접지 않는다)
     menus: u32,
+    /// 사용 안내를 아직 닫지 않음. 전체 화면·화면 잠금 때문에 접혔으면 다시 보일 때 펼친다
+    guide: bool,
+    /// 이름 풍선을 띄웠거나 띄우려고 기다리는 버튼(마우스가 위에 있는 것)
+    tip_target: Option<Target>,
+    /// 이름 풍선이 사라진 때(보던 중이면 옆 버튼의 이름은 바로 띄운다)
+    tip_closed: Option<Instant>,
     /// 파일을 끌어 오는 중(그동안 접지 않는다)
     drop_hover: bool,
     drop_target: Option<drop::DropTarget>,
@@ -256,6 +268,9 @@ impl Island {
             sink_when_settled: false,
             active: false,
             menus: 0,
+            guide: false,
+            tip_target: None,
+            tip_closed: None,
             drop_hover: false,
             drop_target,
             press_point: None,
@@ -377,6 +392,8 @@ impl Island {
             }
             self.view.selected = Some(Tab::Usage);
         }
+        // 지울지 묻는 사이에 지울 기록이 없어졌으면 그만 묻는다
+        if clipboard_tab::unpinned(data) == 0 { self.view.clip_clearing = false; }
         self.measure(gfx, data);
         let (width, height) = self.target_size();
         if (width - self.width.target).abs() > 0.5 || (height - self.height.target).abs() > 0.5 {
@@ -421,6 +438,9 @@ impl Island {
         if !self.view.expanded {
             return;
         }
+        // 전체 화면 앱이나 화면 잠금 때문에 접히는 것은 안내를 닫은 것이 아니다
+        if self.guiding() && !self.hidden && !self.idle { self.close_guide(); }
+        self.follow_tip(None);
         self.view.expanded = false;
         self.sync_hook();
         self.return_foreground();
@@ -447,8 +467,32 @@ impl Island {
             let _ = SetForegroundWindow(self.hwnd);
             self.active = GetForegroundWindow() == self.hwnd;
         }
-        self.view.interaction.focus = self.view.selected.map(Target::Tab);
+        self.view.interaction.focus = self.view.selected.map(|tab| if tab == Tab::Guide { guide_tab::START } else { Target::Tab(tab) });
         self.render_if_settled(gfx, data);
+    }
+
+    /// 사용 안내를 펼친다(처음 켰을 때 · 설정의 "사용 안내 보기"). 지금 숨어 있으면 다시 보일 때 펼친다.
+    pub fn show_guide(&mut self, gfx: &Gfx, data: &IslandData) {
+        self.guide = true;
+        self.open_with_keyboard(gfx, data, Some(Tab::Guide));
+    }
+
+    /// 전체 화면·화면 잠금 때문에 접힌 사용 안내를 다시 펼친다(이때는 키보드를 가져오지 않는다).
+    fn resume_guide(&mut self, gfx: &Gfx, data: &IslandData) {
+        if self.guide && !self.hidden && !self.idle {
+            self.expand(gfx, data, Some(Tab::Guide));
+        }
+    }
+
+    /// 사용 안내를 보고 있는지.
+    fn guiding(&self) -> bool {
+        self.view.expanded && self.view.selected == Some(Tab::Guide)
+    }
+
+    fn close_guide(&mut self) {
+        if std::mem::take(&mut self.guide) {
+            self.commands.push(Command::GuideClosed);
+        }
     }
 
     /// 알림 영역 아이콘을 누름: 그 탭이 열려 있으면 접고, 아니면 키보드로 연다.
@@ -489,6 +533,8 @@ impl Island {
             self.collapse(gfx, data, false);
             self.sink();
             self.data_changed(gfx, data);
+        } else {
+            self.resume_guide(gfx, data);
         }
     }
 
@@ -540,6 +586,7 @@ impl Island {
             WM_LBUTTONDOWN => self.left_down(gfx, data, self.client_point(lparam)),
             WM_LBUTTONUP => self.left_up(gfx, data, self.client_point(lparam)),
             WM_RBUTTONUP => {
+                if self.hide_tip() { self.render_if_settled(gfx, data); }
                 let target = self.view.expanded.then(|| self.target_at(self.client_point(lparam))).flatten();
                 let item = target.filter(|target| matches!(target, Target::Item(..)));
                 let mut point = POINT { x: i32::from(lparam.0 as u16 as i16), y: i32::from((lparam.0 >> 16) as u16 as i16) };
@@ -552,6 +599,7 @@ impl Island {
                 let delta = f32::from((wparam.0 >> 16) as u16 as i16) / 120.0;
                 if self.view.expanded && self.view.scroll_by(-delta * WHEEL_STEP) {
                     if self.visible_tab == Some(Tab::Notifications) { self.stop_notice_fade(); }
+                    self.follow_tip(None);
                     self.render_if_settled(gfx, data);
                 }
             }
@@ -582,7 +630,7 @@ impl Island {
                 return None;
             }
             OUTSIDE_CLICK => {
-                if self.view.expanded && self.menus == 0 && !self.drop_hover {
+                if self.view.expanded && self.menus == 0 && !self.drop_hover && !self.guiding() {
                     // 바깥 클릭이 선택한 창에 포커스를 맡긴다.
                     self.previous_foreground = HWND::default();
                     self.press_point = None;
@@ -634,6 +682,7 @@ impl Island {
 
     fn select(&mut self, gfx: &Gfx, data: &IslandData, tab: Tab) {
         if self.view.selected != Some(tab) {
+            if self.guiding() { self.close_guide(); }
             self.view.selected = Some(tab);
             self.view.scroll = 0.0;
             self.set_visible_tab(Some(tab));
@@ -653,7 +702,8 @@ impl Island {
                 self.collapse(gfx, data, true);
                 self.commands.push(Command::OpenTaskManager);
             }
-            Target::Settings => {
+            guide_tab::START => self.collapse(gfx, data, true),
+            Target::Settings | guide_tab::SETTINGS => {
                 let tab = self.shown_tab();
                 self.collapse(gfx, data, true);
                 self.commands.push(Command::OpenSettings(tab));
@@ -682,6 +732,12 @@ impl Island {
                 self.view.scroll = 0.0;
                 self.commands.push(Command::Activate(target));
             }
+            clipboard_tab::CLEAR => self.ask_clear(gfx, data, true),
+            clipboard_tab::CLEAR_NO => self.ask_clear(gfx, data, false),
+            clipboard_tab::CLEAR_YES => {
+                self.ask_clear(gfx, data, false);
+                self.commands.push(Command::Activate(target));
+            }
             Target::Search => {
                 self.view.clip_preview = None;
                 self.focus_search(gfx, data);
@@ -689,6 +745,20 @@ impl Island {
             }
             Target::Action(..) | Target::Item(..) | Target::ItemAction(..) => self.commands.push(Command::Activate(target)),
         }
+    }
+
+    /// 고정하지 않은 클립보드 기록을 지울지 묻거나(머리 줄이 질문으로 바뀐다) 그만 묻는다.
+    fn ask_clear(&mut self, gfx: &Gfx, data: &IslandData, ask: bool) {
+        self.view.clip_clearing = ask && clipboard_tab::unpinned(data) > 0;
+        // 키보드를 쓰는 중이면 초점은 취소에 두었다가 지우기 버튼으로 돌려놓는다
+        if let Some(focus) = &mut self.view.interaction.focus {
+            if self.view.clip_clearing {
+                *focus = clipboard_tab::CLEAR_NO;
+            } else if matches!(*focus, clipboard_tab::CLEAR_YES | clipboard_tab::CLEAR_NO) {
+                *focus = clipboard_tab::CLEAR;
+            }
+        }
+        self.render_if_settled(gfx, data);
     }
 
     fn set_visible_tab(&mut self, tab: Option<Tab>) {
@@ -706,7 +776,7 @@ impl Island {
         // 시간이 들어간 글(“n분 전”·남은 시간·재생 위치)이 있는 탭은 가끔 다시 그린다
         match tab {
             Some(Tab::Media) => unsafe { SetTimer(self.hwnd, TIMER_CLOCK, MEDIA_CLOCK_MS, None) },
-            Some(Tab::System) | None => {
+            Some(Tab::System | Tab::Guide) | None => {
                 self.kill_timer(TIMER_CLOCK);
                 0
             }
@@ -752,6 +822,7 @@ impl Island {
                     self.expand(gfx, data, tab);
                 }
             }
+            TIMER_TIP => self.show_tip(gfx, data),
             TIMER_LEAVE => {
                 self.kill_timer(TIMER_LEAVE);
                 if !self.pinned() && !self.mouse_inside {
@@ -794,7 +865,7 @@ impl Island {
 
 impl Drop for Island {
     fn drop(&mut self) {
-        for id in [TIMER_FRAME_BACKUP, TIMER_HOVER, TIMER_LEAVE, TIMER_FLASH, TIMER_CLOCK, TIMER_SINK, TIMER_VISIBILITY] {
+        for id in [TIMER_FRAME_BACKUP, TIMER_HOVER, TIMER_LEAVE, TIMER_FLASH, TIMER_CLOCK, TIMER_SINK, TIMER_VISIBILITY, TIMER_TIP] {
             self.kill_timer(id);
         }
         // 앱바·끌어 놓기 등록을 먼저 지운다

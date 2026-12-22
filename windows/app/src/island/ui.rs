@@ -370,6 +370,59 @@ fn theme_contrast_survives_both_desktop_extremes() {
     assert_eq!(high.styled(&Settings::default()), high);
 }
 
+/// 이름 풍선의 자리: 버튼 아래 가운데. 모양 밖으로 나가면 옆으로 밀고, 아래에 자리가 없으면 버튼 위로 올린다.
+fn tip_rect(button: Rect, bounds: Rect, text_width: f32, line_height: f32) -> Rect {
+    const GAP: f32 = 6.0;
+    /// 둥근 모서리에 걸리지 않을 만큼
+    const INSET: f32 = 10.0;
+    let (width, height) = (text_width + 18.0, line_height + 12.0);
+    let left = bounds.x + INSET;
+    let x = (button.center_x() - width / 2.0).min(bounds.right() - INSET - width).max(left);
+    let below = button.bottom() + GAP;
+    let y = if below + height <= bounds.bottom() - INSET { below } else { button.y - GAP - height };
+    Rect::new(x, y, width, height)
+}
+
+/// 이름 풍선의 바탕·테두리·글자(Fluent 도구 설명 값). 고대비에서는 시스템 색을 쓴다.
+fn tip_colors(palette: &Palette) -> (Color, Color, Color) {
+    if palette.high_contrast {
+        (palette.fill, palette.text, palette.text)
+    } else if palette.text.contrast(Color::BLACK) >= palette.text.contrast(Color::WHITE) {
+        // 밝은 글자를 쓰는 어두운 아일랜드
+        (Color::hex(0x2C2C2C), Color::WHITE.alpha(0.12), Color::WHITE)
+    } else {
+        (Color::hex(0xF9F9F9), Color::BLACK.alpha(0.12), Color::hex(0x1B1B1B))
+    }
+}
+
+#[test]
+fn name_tips_stay_inside_the_island() {
+    let island = Rect::new(0.0, 0.0, 600.0, 300.0);
+    // 왼쪽 끝 탭, 오른쪽 끝 설정, 아래쪽 줄의 작은 버튼
+    let tab = tip_rect(Rect::new(12.0, 8.0, 40.0, 32.0), island, 60.0, 16.0);
+    let settings = tip_rect(Rect::new(548.0, 8.0, 40.0, 32.0), island, 120.0, 16.0);
+    let row = tip_rect(Rect::new(554.0, 256.0, 26.0, 26.0), island, 60.0, 16.0);
+    for tip in [tab, settings, row] {
+        assert!(tip.x >= 10.0 && tip.right() <= 590.0 && tip.y >= 0.0 && tip.bottom() <= 290.0, "{tip:?}");
+    }
+    assert!(tab.y > 40.0 && settings.y > 40.0, "버튼 아래");
+    assert!(row.bottom() < 256.0, "아래에 자리가 없으면 위");
+    let middle = tip_rect(Rect::new(280.0, 8.0, 40.0, 32.0), island, 60.0, 16.0);
+    assert_eq!(middle.center_x(), 300.0, "자리가 있으면 버튼 가운데");
+}
+
+#[test]
+fn name_tips_are_readable_in_every_theme() {
+    use mactatus_core::settings::Settings;
+    for island_theme in 0..=5 {
+        for (backdrop_light, island_opacity) in [(false, 55), (true, 55), (false, 100), (true, 100)] {
+            let settings = Settings { island_theme, island_opacity, ..Settings::default() };
+            let (fill, _, text) = tip_colors(&Palette::DARK.styled_for(&settings, backdrop_light));
+            assert!(fill.a >= 1.0 && text.contrast(fill) >= 4.5, "{island_theme} {backdrop_light}");
+        }
+    }
+}
+
 const fn white(alpha: u8) -> Color {
     Color { r: 1.0, g: 1.0, b: 1.0, a: alpha as f32 / 255.0 }
 }
@@ -411,14 +464,20 @@ pub struct Hit {
     pub target: Target,
     /// Tab 키로 옮겨 갈 수 있는지
     pub focusable: bool,
-    /// 화면 읽기 프로그램·도구 설명에 쓸 이름(R6)
-    #[allow(dead_code)]
+    /// 이름 풍선에 쓰는 이름(화면 읽기 프로그램에도 쓸 것, R6)
     pub name: String,
+    /// 글자가 없는 버튼이라 이름 풍선을 띄운다
+    pub tip: bool,
 }
 
 impl Hit {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         self.rect.contains(x, y) && self.clip.is_none_or(|clip| clip.contains(x, y))
+    }
+
+    /// 스크롤 영역에 잘리지 않고 보이는 부분.
+    fn visible(&self) -> Rect {
+        self.clip.map_or(self.rect, |clip| self.rect.intersect(&clip))
     }
 }
 
@@ -479,6 +538,8 @@ pub struct Interaction {
     pub focus: Option<Target>,
     /// 키보드로 움직였을 때만 초점 테두리를 그린다
     pub show_focus: bool,
+    /// 마우스를 올려 두어 이름을 띄운 버튼
+    pub tip: Option<Target>,
 }
 
 /// 버튼을 그린 결과.
@@ -640,7 +701,7 @@ impl<'a> Ui<'a> {
     /// 누를 수 있는 자리를 남긴다(모양은 그리지 않는다).
     pub fn hit(&mut self, rect: Rect, target: Target, name: &str, focusable: bool) -> ButtonState {
         let clip = self.clips.last().copied();
-        let hit = Hit { rect, clip, target, focusable, name: name.to_owned() };
+        let hit = Hit { rect, clip, target, focusable, name: name.to_owned(), tip: false };
         let hovered = self.state.pointer.is_some_and(|(x, y)| hit.contains(x, y));
         let pressed = hovered && self.state.pressed == Some(target);
         self.hits.push(hit);
@@ -683,6 +744,15 @@ impl<'a> Ui<'a> {
         }
         if self.focused(target) {
             self.focus_ring(rect, radius);
+        }
+        state
+    }
+
+    /// 글자가 보이지 않는 버튼의 바탕(그림은 부른 쪽이 그린다). 마우스를 올려 두면 이름 풍선이 뜬다.
+    pub fn unlabeled_button(&mut self, rect: Rect, target: Target, name: &str, selected: bool) -> ButtonState {
+        let state = self.subtle_button(rect, target, name, selected);
+        if let Some(hit) = self.hits.last_mut() {
+            hit.tip = true;
         }
         state
     }
@@ -855,7 +925,7 @@ impl<'a> Ui<'a> {
 
     /// 글리프 하나짜리 바탕 없는 버튼.
     pub fn icon_button(&mut self, rect: Rect, target: Target, glyph: char, size: f32, name: &str) -> ButtonState {
-        let state = self.subtle_button(rect, target, name, false);
+        let state = self.unlabeled_button(rect, target, name, false);
         let color = if state.pressed { self.palette.secondary } else { self.palette.text };
         self.glyph(glyph, rect, size, color);
         state
@@ -871,6 +941,23 @@ impl<'a> Ui<'a> {
         self.glyph(glyph, Rect::new(rect.x + 10.0, y, 14.0, 28.0), 14.0, color);
         self.text(label, Rect::new(rect.x + 30.0, y, width - 38.0, 28.0), font, color, Align::Start);
         rect.x
+    }
+
+    /// 이름 풍선(Windows 도구 설명과 같은 모양). 그 버튼이 지금 보일 때만 그린다. `bounds`(아일랜드 모양) 밖으로 나가지 않는다.
+    pub fn name_tip(&self, target: Target, bounds: Rect) {
+        let Some(canvas) = self.canvas else { return };
+        let Some(hit) = self.hits.iter().find(|hit| hit.tip && hit.target == target) else { return };
+        let button = hit.visible();
+        if button.w < 1.0 || button.h < 1.0 {
+            return;
+        }
+        let font = Font::text(12.0);
+        let rect = tip_rect(button, bounds, self.text_width(&hit.name, font), self.line_height(font));
+        let (fill, stroke, text) = tip_colors(self.palette);
+        canvas.fill_rounded(rect, 4.0, fill);
+        canvas.stroke_rounded(rect, 4.0, stroke, 1.0);
+        // 풍선 바탕은 불투명해서 유리 테마의 글자 그림자가 필요 없다
+        canvas.draw_text(&hit.name, rect, font, text, Align::Center, false, None);
     }
 
     /// 빈 화면 안내(가운데 글리프·제목·설명). 쓴 높이를 돌려준다.

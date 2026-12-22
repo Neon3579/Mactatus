@@ -568,6 +568,9 @@ impl App {
             }
             self.update_metrics_visibility();
             self.update_hotkey();
+            if self.settings.is_first_run() {
+                self.show_guide();
+            }
         }
         unsafe {
             self.session_registered = WTSRegisterSessionNotification(self.hwnd, NOTIFY_FOR_THIS_SESSION).is_ok();
@@ -688,6 +691,7 @@ impl App {
             snapshot: self.metrics.latest.as_ref(),
             history: &self.metrics.history,
             modules: &self.modules,
+            hotkey_failed: self.hotkey_failed,
             now: time::now_ms(),
         };
         let result = action(island, &self.gfx, &data);
@@ -695,6 +699,11 @@ impl App {
             self.island_command(command);
         }
         Some(result)
+    }
+
+    /// 사용 안내를 펼친다(처음 켰을 때 · 설정 → 일반).
+    fn show_guide(&mut self) {
+        self.island_call(|island, gfx, data| island.show_guide(gfx, data));
     }
 
     /// 아일랜드 창의 메시지.
@@ -727,7 +736,7 @@ impl App {
                     Some(Tab::Notifications | Tab::Bluetooth) => Page::Notifications,
                     Some(Tab::Clipboard) => Page::Clipboard,
                     Some(Tab::Downloads | Tab::FileTray | Tab::Screenshots | Tab::Media) => Page::Files,
-                    None => Page::Island,
+                    Some(Tab::Guide) | None => Page::Island,
                 };
                 self.open_settings(Some(page));
             }
@@ -767,6 +776,7 @@ impl App {
                     self.refresh(false);
                 }
             }
+            island::Command::GuideClosed => self.settings.finish_first_run(),
             island::Command::VisibilityChanged => self.update_metrics_visibility(),
         }
     }
@@ -849,6 +859,7 @@ impl App {
                 s.island_opacity = defaults.island_opacity;
             }),
             Request::Button(RowId::OpenStartupApps) => crate::autostart::open_startup_settings(),
+            Request::Button(RowId::Guide) => self.show_guide(),
             Request::Button(RowId::OpenNotificationSettings) => crate::shell::open_uri("ms-settings:notifications"),
             Request::Button(_) => {}
             Request::Hotkey(hotkey) => self.change_settings(|settings| settings.island_hotkey = hotkey),

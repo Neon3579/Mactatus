@@ -1,6 +1,6 @@
 //! `mactatus.exe --snapshot 폴더`: 한 번 조회·측정한 뒤 결과 요약(summary.txt),
 //! 알림 영역 아이콘 모음(tray-light.png · tray-dark.png), 다이나믹 아일랜드(island-*-light.png · island-*-dark.png:
-//! 미니 · 일시 알림 · AI 사용량 탭 · 빈 사용량 탭 · 시스템 탭)를 200% 배율로 저장하고 끝낸다.
+//! 미니 · 일시 알림 · 탭마다 · 사용 안내 · 버튼 이름 풍선 · 지우기 확인)를 200% 배율로 저장하고 끝낸다.
 //! 알림 영역·아일랜드를 열지 않고 확인할 때 쓴다. 요약 형식을 유지해서 전에 만든 스냅숏과 나란히 비교할 수 있게 한다.
 //! 아일랜드는 늘 검정이라 라이트·다크는 뒤에 깔린 바탕색만 다르다.
 //! 요약에는 토큰·이메일·IP 주소를 넣지 않는다.
@@ -24,7 +24,7 @@ use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use windows::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
 
 use crate::gfx::Gfx;
-use crate::island::{self, Flash, IslandData, Still, Tab};
+use crate::island::{self, Flash, IslandData, Still, Tab, Target};
 use crate::modules::Modules;
 use crate::theme::Look;
 use crate::tray_icons::IconPainter;
@@ -142,18 +142,18 @@ fn save_island(
     const SCALE: f32 = 2.0;
     let now = time::now_ms();
     let modules = Modules::new(HWND::default(), Arc::new(|_| {}));
-    let data = IslandData { usage, settings, snapshot, history, modules: &modules, now };
+    let data = IslandData { usage, settings, snapshot, history, modules: &modules, hotkey_failed: false, now };
     // 파일 탭은 예시 내용으로(실제 다운로드·클립보드는 읽지 않는다)
     let samples = Modules::sample(now);
-    let files = IslandData { usage, settings, snapshot, history, modules: &samples, now };
+    let files = IslandData { usage, settings, snapshot, history, modules: &samples, hotkey_failed: false, now };
     // 빈 상태: 서비스를 모두 끄고 결과도 없음
     let empty_usage = UsageStore::default();
     let empty_settings = Settings { claude_enabled: false, codex_enabled: false, gemini_enabled: false, ..settings.clone() };
-    let empty = IslandData { usage: &empty_usage, settings: &empty_settings, snapshot, history, modules: &modules, now };
+    let empty = IslandData { usage: &empty_usage, settings: &empty_settings, snapshot, history, modules: &modules, hotkey_failed: false, now };
     let flash = Flash::usage(true, "Claude Code 5시간 한도 82%".to_owned());
 
     let list_settings = Settings { clipboard_grid: false, ..settings.clone() };
-    let list_data = IslandData { usage, settings: &list_settings, snapshot, history, modules: &samples, now };
+    let list_data = IslandData { usage, settings: &list_settings, snapshot, history, modules: &samples, hotkey_failed: false, now };
     let stills = [
         ("compact", &data, Still::Compact),
         ("flash", &data, Still::Flash(flash)),
@@ -174,20 +174,17 @@ fn save_island(
         ("clipboard", &files, Still::Expanded(Tab::Clipboard)),
         ("bluetooth", &files, Still::Expanded(Tab::Bluetooth)),
         ("compact-download", &files, Still::Compact),
+        ("guide", &files, Still::Expanded(Tab::Guide)),
+        ("tip", &files, Still::Tip(Tab::Clipboard, Target::Tab(Tab::Downloads))),
+        ("clipboard-clear", &files, Still::Clearing),
     ];
     let mut ok = true;
     for (name, data, still) in stills {
-        let still_ref = &still;
         for (look, light, background) in [
             ("light", true, [0xF3, 0xF3, 0xF3, 0xFF]),
             ("dark", false, [0x20, 0x20, 0x20, 0xFF]),
         ] {
-            let cloned = match still_ref {
-                Still::Compact => Still::Compact,
-                Still::Flash(flash) => Still::Flash(flash.clone()),
-                Still::Expanded(tab) => Still::Expanded(*tab),
-            };
-            let Some((width, height, pixels)) = island::render_still_for(gfx, data, cloned, SCALE, light) else {
+            let Some((width, height, pixels)) = island::render_still_for(gfx, data, still.clone(), SCALE, light) else {
                 ok = false;
                 continue;
             };
@@ -425,7 +422,7 @@ fn glass_corners_stay_transparent_at_desktop_scales() {
         ..Default::default()
     };
     let data = IslandData { settings: &settings, modules: &modules, usage: &Default::default(),
-        snapshot: Some(&snapshot), history: &Default::default(), now: 0 };
+        snapshot: Some(&snapshot), history: &Default::default(), hotkey_failed: false, now: 0 };
     for scale in [1.0, 1.25, 1.5, 2.0] {
         for still in [Still::Compact, Still::Flash(Flash::usage(true, "테스트".into())), Still::Expanded(Tab::System)] {
             let expanded = matches!(still, Still::Expanded(_));

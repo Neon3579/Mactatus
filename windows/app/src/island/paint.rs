@@ -12,7 +12,7 @@ use crate::gfx::{Gfx, Rect, Surface};
 
 use super::motion::peek_progress;
 use super::ui::{Interaction, Ui};
-use super::{Flash, Island, IslandData, IslandView, Palette, Tab, blur};
+use super::{Flash, Island, IslandData, IslandView, Palette, Tab, Target, blur};
 
 impl Island {
     pub(super) fn target_size(&self) -> (f32, f32) {
@@ -171,38 +171,58 @@ impl Island {
 }
 
 /// 스냅숏에서 그릴 상태.
+#[derive(Clone)]
 pub enum Still {
     Compact,
     Flash(Flash),
     Expanded(Tab),
+    /// 글자 없는 버튼에 마우스를 올려 두어 이름이 뜬 모습
+    Tip(Tab, Target),
+    /// 고정하지 않은 클립보드 기록을 지울지 묻는 모습
+    Clearing,
 }
 
-    /// 스냅숏용: 배경 밝기(`backdrop_light`)를 지정해 한 상태를 그린다.
+/// 스냅숏용: 배경 밝기(`backdrop_light`)를 지정해 한 상태를 그린다.
 pub fn render_still_for(gfx: &Gfx, data: &IslandData, still: Still, scale: f32, backdrop_light: bool) -> Option<(i32, i32, Vec<u8>)> {
     let palette = Palette::DARK.styled_for(data.settings, backdrop_light);
     let mut view = IslandView::new();
-    let reveal = match still {
+    let reveal = match &still {
         Still::Compact => 0.0,
         Still::Flash(flash) => {
-            view.flash = Some(flash);
+            view.flash = Some(flash.clone());
             0.0
         }
-        Still::Expanded(tab) => {
+        Still::Expanded(tab) | Still::Tip(tab, _) => {
             view.expanded = true;
-            view.selected = Some(tab);
+            view.selected = Some(*tab);
+            1.0
+        }
+        Still::Clearing => {
+            view.expanded = true;
+            view.selected = Some(Tab::Clipboard);
+            view.clip_clearing = true;
             1.0
         }
     };
     let interaction = Interaction::default();
     view.measure(&mut Ui::measuring(gfx, &palette, &interaction), data);
     let (width, height) = if view.expanded { (EXPANDED_WIDTH as f32, view.expanded_height) } else { (view.compact_width, view.compact_height) };
+    let shape = Rect::new(0.0, 0.0, width, height);
+    if let Still::Tip(_, target) = still {
+        // 버튼 자리는 한 번 그려 봐야 안다
+        let mut ui = Ui::measuring(gfx, &palette, &interaction);
+        view.paint(&mut ui, data, shape, reveal);
+        let button = ui.hits.iter().find(|hit| hit.target == target)?.rect;
+        view.interaction.pointer = Some((button.center_x(), button.center_y()));
+        view.interaction.tip = Some(target);
+    }
     let pixel_width = (width * scale).ceil() as i32;
     let pixel_height = (height * scale).ceil() as i32;
     let surface = Surface::new(gfx, pixel_width, pixel_height).ok()?;
     surface
         .draw(gfx, scale, |canvas| {
             let mut ui = Ui::drawing(canvas, &palette, &view.interaction);
-            view.paint(&mut ui, data, Rect::new(0.0, 0.0, width, height), reveal);
+            view.paint(&mut ui, data, shape, reveal);
         })
         .ok()?;
     Some((pixel_width, pixel_height, surface.pixels().to_vec()))

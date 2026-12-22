@@ -239,6 +239,7 @@ pub(super) fn glass_composition() {
                 snapshot: snap.as_ref(),
                 history: &hist,
                 modules: &modules,
+                hotkey_failed: false,
                 now: mactatus_core::time::now_ms(),
             };
             for (kind, still) in [("pill", Still::Compact), ("system", Still::Expanded(Tab::System))] {

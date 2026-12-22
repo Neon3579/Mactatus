@@ -193,7 +193,7 @@ impl Modules {
     /// 펼친 화면에 이 탭이 있는지.
     pub fn has(&self, tab: Tab) -> bool {
         match tab {
-            Tab::Usage | Tab::System => true,
+            Tab::Usage | Tab::System | Tab::Guide => true,
             Tab::Notifications => self.notifications.is_some(),
             Tab::Media => self.media.is_some(),
             Tab::Downloads => self.downloads.is_some(),
@@ -703,8 +703,8 @@ impl Modules {
                     tray.remove_all();
                 }
             }
-            // 고정하지 않은 기록 지우기
-            Target::Action(Tab::Clipboard, 0) => {
+            // 고정하지 않은 기록 지우기(아일랜드가 먼저 묻고 "지우기"를 누른 것)
+            Target::Action(Tab::Clipboard, 3) => {
                 if let Some(clipboard) = &mut self.clipboard {
                     clipboard.clear_unpinned(&mut self.signals);
                 }
@@ -764,6 +764,21 @@ fn toggle<T>(slot: &mut Option<T>, on: bool, make: impl FnOnce() -> T) {
     } else if !on {
         *slot = None;
     }
+}
+
+/// 예시 기록은 저장소에 이어져 있지 않아서 실제 기록 파일을 건드리지 않는다.
+#[test]
+fn clipboard_is_cleared_only_by_the_answer() {
+    let mut modules = Modules::sample(0);
+    let kept = |modules: &Modules| modules.clipboard.as_ref().unwrap().items.iter().map(|item| item.is_pinned).collect::<Vec<_>>();
+    let before = kept(&modules);
+    assert!(before.contains(&true) && before.contains(&false));
+    for action in [0, 4] {
+        modules.activate(Target::Action(Tab::Clipboard, action));
+        assert_eq!(kept(&modules), before, "묻기·취소({action})로는 지워지지 않음");
+    }
+    modules.activate(Target::Action(Tab::Clipboard, 3));
+    assert_eq!(kept(&modules), [true], "고정한 것만 남음");
 }
 
 #[test]

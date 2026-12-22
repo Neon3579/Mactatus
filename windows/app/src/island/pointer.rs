@@ -1,6 +1,6 @@
-//! 아일랜드의 마우스: 올리기·벗어나기·누르기·끌기와 파일 끌어 놓기.
+//! 아일랜드의 마우스: 올리기·벗어나기·누르기·끌기와 파일 끌어 놓기, 글자 없는 버튼에 올려 두면 뜨는 이름 풍선.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{LPARAM, POINT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
@@ -9,10 +9,14 @@ use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetTimer, WindowFrom
 use crate::gfx::Gfx;
 
 use super::flash::notice_swiped;
-use super::{Command, Island, IslandData, TIMER_FLASH, TIMER_HOVER, TIMER_LEAVE, Tab, Target, blur, drop};
+use super::{Command, Island, IslandData, TIMER_FLASH, TIMER_HOVER, TIMER_LEAVE, TIMER_TIP, Tab, Target, blur, drop};
 
 const HOVER_DELAY_MS: u32 = 200;
 const LEAVE_DELAY_MS: u32 = 400;
+/// 이름 풍선이 뜨기까지. 바로 전까지 다른 이름을 보던 중이면 짧게
+const TIP_DELAY_MS: u32 = 500;
+const TIP_NEXT_MS: u32 = 80;
+const TIP_NEXT_WITHIN: Duration = Duration::from_millis(400);
 /// 이만큼 움직이면 끌기로 본다(DIP)
 const DRAG_DISTANCE: f32 = 6.0;
 
@@ -64,6 +68,9 @@ impl Island {
         if hover_changed {
             self.fade_notice(data, before, after);
         }
+        if self.view.expanded {
+            self.follow_tip(after);
+        }
         let glass_glint = Self::glass_mode(data.settings) == Some(blur::GlassMode::Liquid)
             && !self.palette.high_contrast
             && !self.animating
@@ -80,6 +87,7 @@ impl Island {
     pub(super) fn mouse_left(&mut self, gfx: &Gfx, data: &IslandData) {
         let before = self.view.interaction.pointer.and_then(|point| self.target_at(point));
         self.fade_notice(data, before, None);
+        self.follow_tip(None);
         self.tracking = false;
         self.mouse_inside = false;
         if self.view.flash.is_some() && !self.showing_notice() { unsafe { SetTimer(self.hwnd, TIMER_FLASH, 1500, None) }; }
@@ -101,6 +109,7 @@ impl Island {
         }
         self.view.interaction.pressed = self.target_at(point);
         if self.view.expanded {
+            self.hide_tip();
             self.render_if_settled(gfx, data);
         }
     }
@@ -134,6 +143,44 @@ impl Island {
                 Some(target) => self.activate(gfx, data, target),
                 None => self.expand(gfx, data, None),
             }
+        }
+    }
+
+    /// 마우스가 `target`으로 옮겨 감: 보이던 이름을 지우고, 글자 없는 버튼이면 잠시 뒤 이름을 띄운다. 다시 그리는 것은 부른 쪽이 한다.
+    pub(super) fn follow_tip(&mut self, target: Option<Target>) {
+        if target == self.tip_target {
+            return;
+        }
+        self.hide_tip();
+        self.tip_target = target;
+        if target.is_some_and(|target| self.view.has_tip(target)) {
+            let reading = self.tip_closed.is_some_and(|closed| closed.elapsed() < TIP_NEXT_WITHIN);
+            unsafe { SetTimer(self.hwnd, TIMER_TIP, if reading { TIP_NEXT_MS } else { TIP_DELAY_MS }, None) };
+        }
+    }
+
+    /// 이름을 지우고, 그 버튼을 벗어날 때까지 다시 띄우지 않는다. 보이던 것을 지웠으면 true.
+    pub(super) fn hide_tip(&mut self) -> bool {
+        self.kill_timer(TIMER_TIP);
+        let shown = self.view.interaction.tip.take().is_some();
+        if shown {
+            self.tip_closed = Some(Instant::now());
+        }
+        shown
+    }
+
+    /// 마우스가 아직 그 버튼 위에 있으면 이름을 띄운다.
+    pub(super) fn show_tip(&mut self, gfx: &Gfx, data: &IslandData) {
+        self.kill_timer(TIMER_TIP);
+        let under = self.view.interaction.pointer.and_then(|point| self.target_at(point));
+        if self.view.expanded
+            && self.menus == 0
+            && self.view.interaction.pressed.is_none()
+            && under == self.tip_target
+            && under.is_some_and(|target| self.view.has_tip(target))
+        {
+            self.view.interaction.tip = under;
+            self.render_if_settled(gfx, data);
         }
     }
 

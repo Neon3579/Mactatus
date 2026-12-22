@@ -60,6 +60,7 @@ impl Page {
 pub enum RowId {
     Autostart,
     OpenStartupApps,
+    Guide,
     Privacy,
     Version,
     Claude,
@@ -373,6 +374,7 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         RowId::IslandAlerts => island && settings.island_hotzone,
         RowId::Preview | RowId::NotificationsQuietMode => island && settings.island_hotzone && settings.island_alerts && settings.notifications_enabled,
         RowId::Hotzone | RowId::SummaryPreset | RowId::Summary(_) | RowId::SummaryPeriod(_) | RowId::Rings | RowId::Colors
+        | RowId::Guide
         | RowId::HoverExpand
         | RowId::HideInFullScreen
         | RowId::OnDesktop
@@ -479,6 +481,7 @@ fn general(page: &mut Builder, environment: &Environment) {
     } else if environment.autostart && environment.autostart_elsewhere {
         page.items.push(Item::Notice("다른 위치의 Mactatus가 등록돼 있어요. 껐다가 다시 켜면 이 Mactatus로 바뀌어요.".to_owned()));
     }
+    page.row(RowId::Guide, "사용 안내", Some("다이나믹 아일랜드를 여는 방법을 다시 볼 수 있어요."), Control::Button("보기"), false);
 
     page.section("개인정보");
     page.row(
@@ -667,7 +670,7 @@ mod tests {
             }
         }
         // 시작 프로그램 열기는 꺼져 있을 때만 보인다
-        assert_eq!(seen.len(), 54);
+        assert_eq!(seen.len(), 55);
     }
 
     #[test]

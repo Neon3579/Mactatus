@@ -1,22 +1,26 @@
-//! 실제 창으로 하는 확인: 알림 카드·휠 호출·펼치기 애니메이션·바깥 클릭·높이.
+//! 실제 창으로 하는 확인: 알림 카드·휠 호출·펼치기 애니메이션·바깥 클릭·높이, 사용 안내·이름 풍선·지우기 질문.
 
 use std::time::Instant;
 
 use mactatus_core::island::layout::COMPACT_HEIGHT;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER};
+use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT};
+use windows::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER};
 
 use crate::gfx::Gfx;
 
 use super::place::is_topmost;
 use super::*;
 
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(hwnd, msg, w, l) }
+}
+
 /// 실제 HWND와 D2D를 쓰므로 대화형 Windows 세션에서만 명시적으로 실행한다.
 #[test]
 #[ignore]
 fn native_island_transitions() {
-    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
-    use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
     unsafe { OleInitialize(None).unwrap(); }
     blur_test::glass_composition();
     {
@@ -30,10 +34,7 @@ fn native_island_transitions() {
         let snap = snapshot.as_ref().unwrap();
         println!("VRAM={} disk={} network={}", snap.vram.is_some(), snap.disk.is_some(), snap.network.is_some());
         let data = IslandData { settings: &settings, usage: &Default::default(), snapshot: Some(snap), history: &history,
-            modules: &modules, now: mactatus_core::time::now_ms() };
-        unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-            unsafe { DefWindowProcW(hwnd, msg, w, l) }
-        }
+            modules: &modules, hotkey_failed: false, now: mactatus_core::time::now_ms() };
         let mut island = Island::create(Some(proc), options).unwrap();
         island.start(&gfx, &data);
         assert!(!island.hidden);
@@ -187,6 +188,100 @@ fn native_island_transitions() {
         assert!(!island.blur.visible());
         island.frame(&gfx, &data);
         assert!(island.peek.is_none() && !island.raised && island.shown_tab().is_none());
+    }
+    shutdown_blur();
+    unsafe { OleUninitialize(); }
+}
+
+/// 사용 안내는 닫을 때까지 남아 있고 닫은 것을 한 번만 알린다. 글자 없는 버튼은 이름이 뜨고, 클립보드 지우기는 먼저 묻는다.
+/// 유리 효과를 쓰지 않지만 실제 HWND를 만들므로 대화형 세션에서만 명시적으로 실행한다.
+#[test]
+#[ignore]
+fn native_island_guide() {
+    unsafe { OleInitialize(None).unwrap(); }
+    {
+        let gfx = Gfx::new().unwrap();
+        let settings = mactatus_core::settings::Settings { island_theme: 0, ..Default::default() };
+        let options = Options { hover_expand: false, hotzone: false, hide_in_full_screen: false, on_desktop: true, raise_ms: 3000 };
+        let now = mactatus_core::time::now_ms();
+        let modules = crate::modules::Modules::sample(now);
+        let data = IslandData { settings: &settings, usage: &Default::default(), snapshot: None, history: &Default::default(),
+            modules: &modules, hotkey_failed: false, now };
+        let mut island = Island::create(Some(proc), options).unwrap();
+        island.reduced_motion = true;
+        island.start(&gfx, &data);
+        let key = |island: &mut Island, key: VIRTUAL_KEY| { island.handle(&gfx, &data, WM_KEYDOWN, WPARAM(key.0 as usize), LPARAM(0)); };
+        let closed = |island: &mut Island| island.take_commands().into_iter().filter(|command| matches!(command, Command::GuideClosed)).count();
+
+        // 마우스가 벗어나거나 다른 곳을 눌러도, 화면이 잠겼다 풀려도 남아 있다
+        island.show_guide(&gfx, &data);
+        assert!(island.guiding() && island.view.interaction.focus == Some(guide_tab::START));
+        island.active = false;
+        island.mouse_left(&gfx, &data);
+        island.timer(&gfx, &data, TIMER_LEAVE);
+        island.handle(&gfx, &data, OUTSIDE_CLICK, WPARAM(0), LPARAM(0));
+        assert!(island.guiding());
+        island.set_idle(&gfx, &data, true);
+        assert!(!island.view.expanded);
+        island.set_idle(&gfx, &data, false);
+        assert!(island.guiding() && closed(&mut island) == 0, "잠금이 풀리면 이어서 보여준다");
+        // 시작하기(Enter) · Esc · 다른 탭으로 넘어가기는 닫은 것
+        island.view.interaction.focus = Some(guide_tab::START);
+        key(&mut island, VK_RETURN);
+        assert!(!island.view.expanded && closed(&mut island) == 1);
+        island.set_idle(&gfx, &data, true);
+        island.set_idle(&gfx, &data, false);
+        assert!(!island.view.expanded && closed(&mut island) == 0, "닫은 뒤에는 저절로 뜨지 않는다");
+        island.show_guide(&gfx, &data);
+        key(&mut island, VK_ESCAPE);
+        assert!(!island.view.expanded && closed(&mut island) == 1);
+        let tabs = data.tabs();
+        for (key_code, tab) in [(VK_RIGHT, tabs[0]), (VK_LEFT, tabs[tabs.len() - 1])] {
+            island.show_guide(&gfx, &data);
+            island.view.interaction.focus = Some(Target::Tab(tabs[1]));
+            key(&mut island, key_code);
+            assert_eq!((island.shown_tab(), closed(&mut island)), (Some(tab), 1), "안내에서 화살표는 첫 탭·마지막 탭으로");
+        }
+
+        // 이름 풍선: 잠시 올려 두면 뜨고, 옮기거나 누르면 사라진다
+        island.select(&gfx, &data, Tab::Clipboard);
+        let at = |island: &Island, target: Target| {
+            let rect = island.view.hits.iter().find(|hit| hit.target == target).unwrap().rect;
+            let [x, y] = [rect.center_x(), rect.center_y()].map(|value| (value * island.placement.scale) as isize);
+            LPARAM((y << 16) | x)
+        };
+        let (layout, clear) = (Target::Action(Tab::Clipboard, 1), clipboard_tab::CLEAR);
+        for target in [layout, clear] {
+            let point = at(&island, target);
+            island.handle(&gfx, &data, WM_MOUSEMOVE, WPARAM(0), point);
+            assert_eq!(island.view.interaction.tip, None, "옮기면 앞의 이름은 사라진다");
+            island.timer(&gfx, &data, TIMER_TIP);
+            assert_eq!(island.view.interaction.tip, Some(target));
+        }
+        let point = at(&island, clear);
+        island.handle(&gfx, &data, WM_LBUTTONDOWN, WPARAM(0), point);
+        island.timer(&gfx, &data, TIMER_TIP);
+        assert_eq!(island.view.interaction.tip, None);
+
+        // 지우기는 먼저 묻고, 같은 자리를 또 누르면 취소다
+        let asked = |island: &mut Island| island.take_commands().iter().any(|command| matches!(command, Command::Activate(target) if *target == clipboard_tab::CLEAR_YES));
+        island.handle(&gfx, &data, WM_LBUTTONUP, WPARAM(0), point);
+        assert!(island.view.clip_clearing && !asked(&mut island));
+        for msg in [WM_LBUTTONDOWN, WM_LBUTTONUP] {
+            island.handle(&gfx, &data, msg, WPARAM(0), point);
+        }
+        assert!(!island.view.clip_clearing && !asked(&mut island));
+        // Esc와 탭 바꾸기는 질문만 닫는다
+        island.activate(&gfx, &data, clear);
+        key(&mut island, VK_ESCAPE);
+        assert!(!island.view.clip_clearing && island.view.expanded && !asked(&mut island));
+        island.activate(&gfx, &data, clear);
+        island.select(&gfx, &data, Tab::System);
+        island.select(&gfx, &data, Tab::Clipboard);
+        assert!(!island.view.clip_clearing && !asked(&mut island));
+        island.activate(&gfx, &data, clear);
+        island.activate(&gfx, &data, clipboard_tab::CLEAR_YES);
+        assert!(!island.view.clip_clearing && asked(&mut island));
     }
     shutdown_blur();
     unsafe { OleUninitialize(); }

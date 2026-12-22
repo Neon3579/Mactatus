@@ -89,11 +89,12 @@ impl Island {
         }
         self.sync_hook();
         self.commands.push(Command::VisibilityChanged);
+        self.resume_guide(gfx, data);
     }
 
-    /// 접지 않고 붙잡아 둠: 메뉴가 열림 · 창이 키보드를 받는 중.
+    /// 접지 않고 붙잡아 둠: 메뉴가 열림 · 창이 키보드를 받는 중 · 사용 안내를 보는 중.
     pub(super) fn pinned(&self) -> bool {
-        self.menus > 0 || self.active || self.drop_hover
+        self.menus > 0 || self.active || self.drop_hover || self.guiding()
     }
 
     /// 쓰는 중이라 내리면 안 됨: 마우스가 위에 있음 · 펼쳐짐 · 메뉴가 열림 · 키보드를 받음 · 알림을 보여주는 중.

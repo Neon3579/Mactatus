@@ -18,7 +18,11 @@ impl Island {
     /// 처리했으면 true.
     pub(super) fn key_down(&mut self, gfx: &Gfx, data: &IslandData, key: u16) -> bool {
         let pressed = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
+        if self.hide_tip() {
+            self.render_if_settled(gfx, data);
+        }
         match key {
+            _ if key == VK_ESCAPE.0 && self.view.clip_clearing => self.ask_clear(gfx, data, false),
             _ if key == VK_ESCAPE.0 && self.view.clip_preview.is_some() => {
                 self.view.clip_preview = None;
                 self.search_changed(gfx, data);
@@ -119,12 +123,14 @@ impl Island {
     }
 
     pub(super) fn search_changed(&mut self, gfx: &Gfx, data: &IslandData) {
+        self.view.clip_clearing = false;
         self.view.scroll = 0.0;
         self.measure(gfx, data);
         self.animate_to(gfx, data, true);
     }
 
     pub(super) fn clear_search(&mut self) {
+        self.view.clip_clearing = false;
         self.view.clip_preview = None;
         self.view.search.clear();
         self.view.composing.clear();
@@ -168,11 +174,11 @@ impl Island {
         }
     }
 
-    /// 옆 탭으로(끝에서는 반대쪽 끝으로).
+    /// 옆 탭으로(끝에서는 반대쪽 끝으로). 탭 줄에 없는 사용 안내에서는 첫 탭이나 마지막 탭으로.
     fn select_neighbor(&mut self, gfx: &Gfx, data: &IslandData, step: isize) {
         let Some(current) = self.view.selected else { return };
         let tabs = data.tabs();
-        let index = tabs.iter().position(|tab| *tab == current).unwrap_or(0) as isize;
+        let index = tabs.iter().position(|tab| *tab == current).map_or(if step > 0 { -1 } else { 0 }, |index| index as isize);
         let next = tabs[(index + step).rem_euclid(tabs.len() as isize) as usize];
         self.view.interaction.focus = Some(Target::Tab(next));
         self.select(gfx, data, next);
