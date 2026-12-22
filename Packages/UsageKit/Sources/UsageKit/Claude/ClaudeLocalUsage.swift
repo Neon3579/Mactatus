@@ -41,7 +41,7 @@ actor ClaudeLocalUsage {
 
     private static func read(path: String, modified: Date, today: Date) -> FileTotals {
         var totals = FileTotals(modified: modified, day: today)
-        guard let handle = try? FileHandle(forReadingFromFileAtPath: path) else {
+        guard let handle = FileHandle(forReadingAtPath: path) else {
             totals.modified = .distantPast
             return totals
         }
