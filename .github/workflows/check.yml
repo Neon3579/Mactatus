@@ -108,15 +108,11 @@ jobs:
           if-no-files-found: ignore
 
   macos:
-    name: macOS (Swift, ${{ matrix.runner }})
+    name: macOS (Swift)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    # 앱이 지원하는 가장 낮은 버전(macOS 26). 개발 맥과 같은 macOS 27(xcode-27)은 빈 자리가 없어 배정받지 못했다
-    # 임시: Apple Silicon 러너도 자리가 없을 때가 있어 Intel 러너와 견주어 본다
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.runner }}
+    # 앱이 지원하는 가장 낮은 버전(macOS 26). Apple Silicon 러너(macos-26, macOS 27의 xcode-27)는 GitHub에 자리가 모자라
+    # 15분을 기다려도 배정받지 못할 때가 있어서 바로 배정되는 Intel 러너를 쓴다
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -136,7 +132,20 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p snapshots
-          build/Mactatus.app/Contents/MacOS/Mactatus --snapshot "$PWD/snapshots"
+          build/Mactatus.app/Contents/MacOS/Mactatus --snapshot "$PWD/snapshots" &
+          app=$!
+          for _ in $(seq 60); do
+            kill -0 $app 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $app 2>/dev/null; then
+            echo "1분이 지나도 끝나지 않았다. 멈춘 자리:"
+            sudo sample $app 3 -file sample.txt > /dev/null || true
+            sed '/^Binary Images/,$d' sample.txt
+            kill -9 $app
+            exit 1
+          fi
+          wait $app
           ls -l snapshots
           test -s snapshots/usage-popover-light.png
           test -s snapshots/notch-expanded-dark.png
@@ -157,6 +166,105 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: macos-screens-${{ matrix.runner }}
+          name: macos-screens
           path: snapshots
           if-no-files-found: ignore
+
+  # 임시: --snapshot이 서랍을 그리다 멈춘 까닭 찾기
+  probe:
+    name: 서랍 그리기(임시)
+    if: github.event_name == 'push'
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - name: 서랍의 어느 부분에서 멈추는지 보기(임시)
+        timeout-minutes: 8
+        run: |
+          mkdir -p "$RUNNER_TEMP/probe" && cd "$RUNNER_TEMP/probe"
+          cat > main.swift <<'SWIFT'
+          import AppKit
+          import SwiftUI
+
+          struct Tile: View {
+              let name: String
+              let image: NSImage?
+              @State private var hovering = false
+              var body: some View {
+                  VStack(spacing: 4) {
+                      Group {
+                          if let image { Image(nsImage: image).resizable().interpolation(.high) }
+                          else { Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary) }
+                      }
+                      .frame(width: 28, height: 28)
+                      Text(name).font(.caption2).lineLimit(1).truncationMode(.tail)
+                  }
+                  .frame(width: 68, height: 58)
+                  .onHover { hovering = $0 }
+                  .help(name)
+              }
+          }
+
+          struct Grid4: View {
+              let icons: Bool
+              let menu: Bool
+              let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.prefix(9).map { $0 }
+              var body: some View {
+                  LazyVGrid(columns: Array(repeating: GridItem(.fixed(68), spacing: 6), count: 4), alignment: .leading, spacing: 6) {
+                      ForEach(apps.indices, id: \.self) { i in
+                          let tile = Tile(name: apps[i].localizedName ?? "앱", image: icons ? apps[i].icon : nil)
+                          if menu { tile.contextMenu { Button("열기") {} } } else { tile }
+                      }
+                  }
+              }
+          }
+
+          @MainActor func draw(_ view: some View) {
+              for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                  let host = NSHostingView(rootView: view.frame(width: 320).background(Color(nsColor: .windowBackgroundColor)))
+                  host.appearance = NSAppearance(named: appearance)
+                  print("  크기 재기"); fflush(stdout)
+                  host.frame.size = host.fittingSize
+                  let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                  window.contentView = host
+                  print("  배치"); fflush(stdout)
+                  host.layoutSubtreeIfNeeded()
+                  guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { print("  그림 칸 없음"); continue }
+                  print("  그리기 \(host.bounds.size)"); fflush(stdout)
+                  host.cacheDisplay(in: host.bounds, to: rep)
+              }
+          }
+
+          let app = NSApplication.shared
+          app.setActivationPolicy(.accessory)
+          Task { @MainActor in
+              let kind = CommandLine.arguments[1]
+              let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+              print("  앱 \(regular.count)개: \(regular.map { $0.bundleIdentifier ?? "-" })"); fflush(stdout)
+              switch kind {
+              case "text": draw(Text("메뉴바 서랍").font(.headline))
+              case "field": draw(TextField("아이콘 검색", text: .constant("")).textFieldStyle(.roundedBorder))
+              case "field-plain": draw(TextField("아이콘 검색", text: .constant("")).textFieldStyle(.plain))
+              case "button": draw(Button("메뉴 막대 설정 열기…") {}.controlSize(.small))
+              case "grid": draw(Grid4(icons: false, menu: false))
+              case "grid-icons": draw(Grid4(icons: true, menu: false))
+              case "grid-menu": draw(Grid4(icons: false, menu: true))
+              default: break
+              }
+              print("  끝"); fflush(stdout)
+              exit(0)
+          }
+          app.run()
+          SWIFT
+          swiftc -swift-version 5 -O main.swift -o probe
+          for kind in text button field field-plain grid grid-icons grid-menu; do
+            echo "== $kind"
+            ./probe $kind &
+            pid=$!
+            for _ in $(seq 12); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            if kill -0 $pid 2>/dev/null; then
+              echo "  멈춤"
+              sudo sample $pid 1 -file "sample-$kind.txt" > /dev/null || true
+              sed '/^Binary Images/,$d' "sample-$kind.txt" | grep -A70 "Call graph" | cut -c1-200
+              kill -9 $pid
+            fi
+          done
