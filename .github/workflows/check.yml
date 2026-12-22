@@ -170,101 +170,56 @@ jobs:
           path: snapshots
           if-no-files-found: ignore
 
-  # 임시: --snapshot이 서랍을 그리다 멈춘 까닭 찾기
+  # 임시: 러너의 IconServices가 대답하지 않는 까닭 찾기
   probe:
-    name: 서랍 그리기(임시)
+    name: 아이콘 서비스(임시)
     if: github.event_name == 'push'
     runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
-      - name: 서랍의 어느 부분에서 멈추는지 보기(임시)
+      - name: 아이콘 서비스 보기(임시)
         timeout-minutes: 8
         run: |
           mkdir -p "$RUNNER_TEMP/probe" && cd "$RUNNER_TEMP/probe"
           cat > main.swift <<'SWIFT'
           import AppKit
-          import SwiftUI
-
-          struct Tile: View {
-              let name: String
-              let image: NSImage?
-              @State private var hovering = false
-              var body: some View {
-                  VStack(spacing: 4) {
-                      Group {
-                          if let image { Image(nsImage: image).resizable().interpolation(.high) }
-                          else { Image(systemName: "app.dashed").resizable().foregroundStyle(.secondary) }
-                      }
-                      .frame(width: 28, height: 28)
-                      Text(name).font(.caption2).lineLimit(1).truncationMode(.tail)
-                  }
-                  .frame(width: 68, height: 58)
-                  .onHover { hovering = $0 }
-                  .help(name)
-              }
-          }
-
-          struct Grid4: View {
-              let icons: Bool
-              let menu: Bool
-              let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.prefix(9).map { $0 }
-              var body: some View {
-                  LazyVGrid(columns: Array(repeating: GridItem(.fixed(68), spacing: 6), count: 4), alignment: .leading, spacing: 6) {
-                      ForEach(apps.indices, id: \.self) { i in
-                          let tile = Tile(name: apps[i].localizedName ?? "앱", image: icons ? apps[i].icon : nil)
-                          if menu { tile.contextMenu { Button("열기") {} } } else { tile }
-                      }
-                  }
-              }
-          }
-
-          @MainActor func draw(_ view: some View) {
-              for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                  let host = NSHostingView(rootView: view.frame(width: 320).background(Color(nsColor: .windowBackgroundColor)))
-                  host.appearance = NSAppearance(named: appearance)
-                  print("  크기 재기"); fflush(stdout)
-                  host.frame.size = host.fittingSize
-                  let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-                  window.contentView = host
-                  print("  배치"); fflush(stdout)
-                  host.layoutSubtreeIfNeeded()
-                  guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { print("  그림 칸 없음"); continue }
-                  print("  그리기 \(host.bounds.size)"); fflush(stdout)
-                  host.cacheDisplay(in: host.bounds, to: rep)
-              }
-          }
-
-          let app = NSApplication.shared
-          app.setActivationPolicy(.accessory)
-          Task { @MainActor in
-              let kind = CommandLine.arguments[1]
-              let regular = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-              print("  앱 \(regular.count)개: \(regular.map { $0.bundleIdentifier ?? "-" })"); fflush(stdout)
-              switch kind {
-              case "text": draw(Text("메뉴바 서랍").font(.headline))
-              case "field": draw(TextField("아이콘 검색", text: .constant("")).textFieldStyle(.roundedBorder))
-              case "field-plain": draw(TextField("아이콘 검색", text: .constant("")).textFieldStyle(.plain))
-              case "button": draw(Button("메뉴 막대 설정 열기…") {}.controlSize(.small))
-              case "grid": draw(Grid4(icons: false, menu: false))
-              case "grid-icons": draw(Grid4(icons: true, menu: false))
-              case "grid-menu": draw(Grid4(icons: false, menu: true))
-              default: break
-              }
-              print("  끝"); fflush(stdout)
-              exit(0)
-          }
-          app.run()
+          let start = Date()
+          let image = NSWorkspace.shared.icon(forFile: "/System/Applications/Notes.app")
+          print("  크기 \(image.size), \(String(format: "%.2f", Date().timeIntervalSince(start)))초"); fflush(stdout)
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+          image.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+          let center = rep.colorAt(x: 32, y: 32)
+          print("  그림 \(String(describing: center)), \(String(format: "%.2f", Date().timeIntervalSince(start)))초"); fflush(stdout)
           SWIFT
           swiftc -swift-version 5 -O main.swift -o probe
-          for kind in text button field field-plain grid grid-icons grid-menu; do
-            echo "== $kind"
-            ./probe $kind &
+          try_icon() {
+            echo "== $1"
+            ./probe &
             pid=$!
-            for _ in $(seq 12); do kill -0 $pid 2>/dev/null || break; sleep 1; done
-            if kill -0 $pid 2>/dev/null; then
-              echo "  멈춤"
-              sudo sample $pid 1 -file "sample-$kind.txt" > /dev/null || true
-              sed '/^Binary Images/,$d' "sample-$kind.txt" | grep -A70 "Call graph" | cut -c1-200
-              kill -9 $pid
-            fi
+            for _ in $(seq "$2"); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            if kill -0 $pid 2>/dev/null; then echo "  멈춤($2초)"; kill -9 $pid; wait $pid 2>/dev/null || true; fi
+          }
+          csrutil status || true
+          uptime
+          find /System/Library/LaunchDaemons /System/Library/LaunchAgents -iname '*icon*'
+          pgrep -fl -i icon || echo "아이콘 프로세스 없음"
+          for target in system/com.apple.iconservices.iconservicesd "gui/$(id -u)/com.apple.iconservices.iconservicesagent" "user/$(id -u)/com.apple.iconservices.iconservicesagent"; do
+            echo "-- $target"
+            launchctl print "$target" 2>&1 | grep -E "state|runs|last exit|pid|path|Could not|disabled" | head -8 || true
           done
+          { launchctl print-disabled system; launchctl print-disabled "gui/$(id -u)"; } 2>/dev/null | grep -i icon || echo "꺼 둔 아이콘 서비스 없음"
+          try_icon "그대로" 15
+          pgrep -fl -i icon || echo "아이콘 프로세스 없음"
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -iname '*icon*' 2>/dev/null | head -5
+          sudo log show --last 1m --style compact --predicate 'process CONTAINS[c] "iconservices" OR subsystem CONTAINS[c] "iconservices"' 2>/dev/null | tail -25 | cut -c1-260
+          busy=$(pgrep -i iconservicesagent | head -1 || true)
+          if [ -n "$busy" ]; then sudo sample "$busy" 1 -file agent.txt > /dev/null || true; sed '/^Binary Images/,$d' agent.txt | grep -A45 "Call graph" | cut -c1-190; fi
+          sudo pkill -9 -i iconservices || true
+          sleep 2
+          try_icon "서비스를 다시 띄운 뒤" 25
+          sudo rm -rf /Library/Caches/com.apple.iconservices.store || true
+          sudo pkill -9 -i iconservices || true
+          sleep 2
+          try_icon "저장해 둔 아이콘을 지운 뒤" 25
+          system_profiler SPDisplaysDataType | head -20
