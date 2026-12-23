@@ -149,4 +149,28 @@ public final class MetricsStore {
             })
         }
     }
+
+    /// 스냅샷 확인용: 배터리와 온도 센서가 있는 MacBook의 예시 값
+    public func showPreview() {
+        let gigabyte: UInt64 = 1 << 30
+        let cores = (0..<8).map { CoreReading(index: $0, kind: $0 < 4 ? .efficiency : .performance, usage: Double($0 + 1) / 10) }
+        var sample = SystemSnapshot(date: .now)
+        sample.cpu = CPUReading(total: 0.34, user: 0.22, system: 0.12, cores: cores)
+        sample.memory = MemoryReading(total: 16 * gigabyte, used: 12 * gigabyte, app: 7 * gigabyte, wired: 3 * gigabyte,
+                                      compressed: 2 * gigabyte, cached: 4 * gigabyte, swapUsed: gigabyte,
+                                      swapTotal: 2 * gigabyte, pressure: .warning)
+        sample.gpu = 0.18
+        sample.disk = DiskReading(volumeName: "Macintosh HD", total: 494_000_000_000, available: 123_000_000_000,
+                                  readRate: 12_300_000, writeRate: 4_500_000)
+        sample.network = NetworkReading(downRate: 1_250_000, upRate: 84_000, interfaceName: "en0",
+                                        interfaceDisplayName: "Wi-Fi", address: "192.0.2.10")
+        sample.battery = BatteryReading(percent: 78, isCharging: true, onAC: true, minutesRemaining: nil, minutesToFull: 80,
+                                        cycleCount: 123, health: 0.91, watts: 24.5, adapterWatts: 67, temperature: 31.6)
+        sample.sensors = SensorReading(socTemperature: 52.4, socTemperatureMax: 58.1, thermal: .fair)
+        sample.processes = [ProcessReading(pid: 1, name: "Preview", cpuPercent: 12.4, appPath: "/System/Applications/Preview.app"),
+                            ProcessReading(pid: 2, name: "WindowServer", cpuPercent: 8.1, appPath: nil)]
+        snapshot = sample
+        let wave = (0..<MetricsHistory.capacity).map { 0.3 + 0.2 * sin(Double($0) / 6) }
+        history = MetricsHistory(cpu: wave, memory: wave.map { $0 + 0.3 }, gpu: wave, networkDown: wave, networkUp: wave)
+    }
 }

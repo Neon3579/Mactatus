@@ -46,6 +46,10 @@ enum DebugSnapshot {
         await sample.refresh()
         write(UsagePopover(store: sample), to: directory, name: "usage-popover-sample")
         write(SystemPopover(store: metrics, settings: settings), to: directory, name: "system-popover")
+        // 배터리·온도 센서가 없는 맥에서도 그 카드가 나오게 예시 값으로 한 번 더
+        let macBook = MetricsStore()
+        macBook.showPreview()
+        write(SystemPopover(store: macBook, settings: settings), to: directory, name: "system-popover-sample")
         write(HStack(spacing: 16) {
             ForEach(SystemLabelStyle.allCases, id: \.self) { style in
                 SystemMenuLabelPreview(store: metrics, style: style)
@@ -55,6 +59,10 @@ enum DebugSnapshot {
         write(DrawerSnapshotPreview(trusted: true), to: directory, name: "drawer", width: 320)
         write(DrawerSnapshotPreview(trusted: false), to: directory, name: "drawer-permission", width: 320)
         writeNotch(to: directory)
+        let clipboard = ClipboardModule()
+        write(ClipboardPopup.preview(clipboard), to: directory, name: "clipboard-popup-empty", width: ClipboardPopup.width)
+        clipboard.showPreview(clipboardSample)
+        write(ClipboardPopup.preview(clipboard), to: directory, name: "clipboard-popup", width: ClipboardPopup.width)
         write(settingsView, to: directory, name: "settings", width: 660)
         // 설정 창의 오른쪽(왼쪽 목록 180을 뺀 폭). 스크롤해야 보이는 것까지 나오게 높이를 늘린다
         for pane in SettingsView.Pane.allCases {
@@ -62,6 +70,15 @@ enum DebugSnapshot {
                   name: "settings-\(pane.rawValue)", width: 480)
         }
         write(onboarding.preview, to: directory, name: "onboarding", width: 520)
+    }
+
+    /// 예시 파일(어느 맥에나 있는 시스템 앱)
+    private static let files = ["Notes", "Preview", "Safari"].map { URL(fileURLWithPath: "/System/Applications/\($0).app") }
+
+    private static var clipboardSample: [ClipboardItem] {
+        [ClipboardItem(content: .text(String(localized: "회의는 내일 오후 3시")), isPinned: true),
+         ClipboardItem(content: .text("https://example.com/report")),
+         ClipboardItem(content: .files(files.map(\.path)))]
     }
 
     // MARK: - 노치
@@ -82,6 +99,7 @@ enum DebugSnapshot {
         write("notch-compact", expanded: false, module(MediaModule(paths: nil)) { $0.showPreview(song) })
         write("notch-expanded", expanded: true, module(MediaModule(paths: nil)) { $0.showPreview(song) })
         write("notch-empty", expanded: true, module(MediaModule(paths: nil)) { $0.showPreview(nil) })
+        write("notch-media-missing", expanded: true, MediaModule(paths: nil))
 
         // 잠깐 뜨는 알림
         let airpods = BluetoothDeviceInfo(id: "preview", name: "AirPods Pro", symbol: "airpodspro",
@@ -106,17 +124,12 @@ enum DebugSnapshot {
         write("notch-tray-added", expanded: false, module(FileTrayModule()) { $0.showPreview([app], flashCount: 12) })
         write("notch-screenshot-new", expanded: false, module(ScreenshotModule()) { $0.showPreview([app], flashing: app) })
 
-        // 펼친 화면(예시 파일은 시스템 앱)
-        let files = ["Notes", "Preview", "Safari"].map { URL(fileURLWithPath: "/System/Applications/\($0).app") }
+        // 펼친 화면
         write("notch-tray", expanded: true, module(FileTrayModule()) { $0.showPreview(files, flashCount: nil) })
         write("notch-tray-empty", expanded: true, FileTrayModule())
         write("notch-screenshot", expanded: true, module(ScreenshotModule()) { $0.showPreview(files, flashing: nil) })
         write("notch-screenshot-empty", expanded: true, ScreenshotModule())
-        write("notch-clipboard", expanded: true, module(ClipboardModule()) {
-            $0.showPreview([ClipboardItem(content: .text(String(localized: "회의는 내일 오후 3시")), isPinned: true),
-                            ClipboardItem(content: .text("https://example.com/report")),
-                            ClipboardItem(content: .files(files.map(\.path)))])
-        })
+        write("notch-clipboard", expanded: true, module(ClipboardModule()) { $0.showPreview(clipboardSample) })
         write("notch-clipboard-empty", expanded: true, ClipboardModule())
         write("notch-download-expanded", expanded: true, module(DownloadsModule()) { $0.showPreview(active: [known, unknown], recent: [app], finished: nil) })
         write("notch-download-empty", expanded: true, DownloadsModule())

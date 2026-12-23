@@ -7,12 +7,19 @@ import SwiftUI
 /// 창은 앱을 앞으로 가져오지 않는 패널이라, 닫으면 원래 앱이 그대로 앞에 있다.
 @MainActor
 final class ClipboardPopup {
+    static let width: CGFloat = 400
+
     private let module: ClipboardModule
     private let panel = MenuBarPanel()
     private var previousApp: NSRunningApplication?
 
     init(module: ClipboardModule) {
         self.module = module
+    }
+
+    /// 스냅샷 확인용
+    static func preview(_ module: ClipboardModule) -> some View {
+        ClipboardPopupView(module: module, width: width, onPaste: { _ in })
     }
 
     func toggle() {
@@ -22,9 +29,8 @@ final class ClipboardPopup {
         }
         previousApp = NSWorkspace.shared.frontmostApplication
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        let width: CGFloat = 400
-        let anchor = (screen?.frame.midX ?? NSEvent.mouseLocation.x) - width / 2
-        panel.show(content: AnyView(ClipboardPopupView(module: module, width: width,
+        let anchor = (screen?.frame.midX ?? NSEvent.mouseLocation.x) - Self.width / 2
+        panel.show(content: AnyView(ClipboardPopupView(module: module, width: Self.width,
                                                        onPaste: { [weak self] item in self?.paste(item) })),
                    anchorX: anchor, edge: .leading) {}
     }
