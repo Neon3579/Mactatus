@@ -202,6 +202,7 @@
 - 컴파일러에 `-emit-localized-strings -emit-localized-strings-path <폴더>`를 주면 번역 대상 문구를 소스 파일마다 하나씩 뽑아 준다 → 번역 파일과 견주어 빠진 것을 찾는다. `String(localized: 조건 ? "가" : "나")`와 보통 `String` 글자는 뽑지 않고 번역도 되지 않는다
 - 이 옵션은 Xcode의 컴파일러에만 있다. swift.org에서 받은 Swift(6.4.4)에는 없어서 그대로 주면 빌드가 실패한다 → `scripts/build.sh`가 먼저 확인하고, 없으면 옵션과 번역 검사 없이 빌드한다
 - macOS는 앱이 켜질 때 한 번 언어를 정한다. 앱 자신의 `AppleLanguages`를 바꾸면(시스템 설정의 앱별 언어와 같은 값) 다시 켜야 바뀐다
+- 켜진 앱으로 확인했다. 맥의 언어 목록을 아홉 가지로 바꿔 켜면 목록에서 먼저 나오는 네 언어로 뜨고, 없으면(프랑스어, 번체 중국어) 영어로 뜬다. 설정에서 일본어를 고르고 "지금 다시 시작"을 누르면 1초 안에 일본어로 다시 켜지고, "시스템 설정 따름"으로 되돌리면 저장한 값이 지워진다
 
 ---
 
@@ -347,3 +348,8 @@
 - release 일반 테스트 128개(`mactatus-core` 108, `mactatus` 20) 통과. `cargo test -p mactatus --release native_island_transitions -- --ignored --nocapture`를 연속 2회 실행해 통과했다.
 - 실제 DWM 합성(`glass_composition`): 줄무늬 배경 대비가 71 → 0으로 흐려지고, 배경 변경 시 왼쪽 31 / 오른쪽 102로 실시간 반영되며, 둥근 모서리 바깥 픽셀은 적용 전과 바이트 단위로 동일하고 `blur.clear()` 뒤 원복(20 / 255)된다. `System tab blur=true` 확인.
 - 릴리스와 배포 실행 파일(`windows/build/Mactatus/Mactatus.exe`) SHA-256 일치(`DABE5D8B9D7490B07076648D537B447FAFD1ECC1BA9B6FFADBC75D5104FB234D`). Liquid Glass(불투명도 70%) 실행 화면에서 요약 알약 모서리 바깥에 회색 사각형이 없음을 확인했고, 정지 상태에서 `Mactatus.Island` 바로 뒤에 `Static` 블러 창(`noredir=True`)이 같은 크기(638×72px)로 정렬된다. 작업 집합 약 62MB.
+
+### 화면 언어 (2026-12-23, Wine 9.0 · GitHub의 Windows Server 2025)
+
+- 켜진 앱의 설정에서 언어를 고르면 다시 켜지 않아도 설정 창의 글자와 제목, 펼친 아일랜드, 내레이터가 읽는 창 이름이 바로 바뀐다. 네 언어를 차례로 골라 보고 "Windows 설정 따름"으로 되돌리는 것까지 확인했다(Wine).
+- `register-identity.ps1`은 Windows PowerShell 5.1에서 표시 언어를 여섯 가지(한국어·영어·일본어·중국어 간체·중국어 번체·프랑스어)로 바꿔 실행했다. 뒤의 두 가지는 영어로 나오고, 등록과 지우기도 된다(Windows Server 2025).
