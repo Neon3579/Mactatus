@@ -104,6 +104,24 @@ jobs:
           if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
           if ($app.ExitCode -ne 0) { throw "앱이 비정상으로 꺼졌어요(종료 코드 $($app.ExitCode))." }
 
+      # 임시: 네 언어의 화면을 눈으로 확인하려고 그림을 기록에 글자로 남긴다
+      - name: 그림을 기록에 남기기(임시)
+        if: ${{ !cancelled() }}
+        run: |
+          $pick = Join-Path $env:RUNNER_TEMP pick
+          foreach ($language in 'ko', 'en', 'ja', 'zh-Hans') {
+            New-Item -ItemType Directory -Force "$pick\$language" | Out-Null
+            Copy-Item "snapshots\$language\island-*-dark.png", "snapshots\$language\settings-*-light.png", "snapshots\$language\tray-dark.png" "$pick\$language"
+          }
+          Copy-Item snapshots\screen-*.png $pick -ErrorAction SilentlyContinue
+          $zip = Join-Path $env:RUNNER_TEMP 'pick.zip'
+          Compress-Archive -Path "$pick\*" -DestinationPath $zip
+          "ZIP-SHA256 $((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()) $((Get-Item $zip).Length)"
+          'ZIP-BEGIN windows.zip'
+          $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($zip))
+          for ($i = 0; $i -lt $text.Length; $i += 4000) { $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+          'ZIP-END'
+
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
