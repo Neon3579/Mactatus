@@ -1,0 +1,61 @@
+# 임시: 앱을 끄는 방법마다 저절로 다시 켜지는 횟수를 센다(확인이 끝나면 지운다)
+name: tmp-quit
+on:
+  push:
+    branches: [claude/youthful-pascal-8x10ta]
+    paths: [.github/workflows/tmp-quit.yml]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-quit
+  cancel-in-progress: true
+jobs:
+  quit:
+    name: quit ${{ matrix.os }} ${{ matrix.number }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: xcode-27, number: 1, plan: 'none:40,will:40,later:40,hide:40,none-inactive:15', rounds: 2, minutes: 18 }
+          - { os: xcode-27, number: 2, plan: 'none:40,will:40,later:40,hide:40,none-inactive:15', rounds: 2, minutes: 18 }
+          - { os: macos-26-intel, number: 1, plan: 'none:12,will:12,later:12,hide:4', rounds: 1, minutes: 10 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Version
+        run: |
+          sw_vers -productVersion
+          xcodebuild -version
+      - name: Harness
+        run: swiftc -swift-version 5 -o "$RUNNER_TEMP/quit" .github/tmp-quit.swift
+      - name: Build
+        run: |
+          git apply .github/tmp-quit-modes.patch
+          scripts/build.sh release
+      - name: Try
+        timeout-minutes: 32
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          defaults write app.mactatus.Mactatus notch.enabled -bool false
+          defaults write app.mactatus.Mactatus onboarding.version -int 99
+          "$RUNNER_TEMP/quit" "$RUNNER_TEMP/out" "$PWD/build/Mactatus.app" '${{ matrix.plan }}' ${{ matrix.rounds }} ${{ matrix.minutes }}
+      - name: MenuBarAgent
+        if: ${{ !cancelled() }}
+        run: |
+          agent=/System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent
+          [ -f "$agent" ] || { ls /System/Library/CoreServices | grep -iE 'menu|control'; exit 0; }
+          otool -L "$agent" | grep -iE 'menu|status|front|board|scene' || true
+          strings -a "$agent" | grep -iE 'preferredposition|presentation|status-items|remnant|bootstrap|relaunch|autosave' | sort -u | cut -c1-200 | head -150
+      - name: Files
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/out" || exit 0
+          ls -l
+          tar -cjf "$RUNNER_TEMP/out.tbz" .
+          echo "TBZ-SHA256 $(shasum -a 256 "$RUNNER_TEMP/out.tbz" | cut -d' ' -f1) $(stat -f %z "$RUNNER_TEMP/out.tbz")"
+          echo 'TBZ-BEGIN'
+          base64 -b 4000 -i "$RUNNER_TEMP/out.tbz"
+          echo 'TBZ-END'
