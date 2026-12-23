@@ -165,6 +165,16 @@ jobs:
             test -s "snapshots/$language/onboarding-dark.png"
           done
 
+      # 임시: 네 언어의 화면을 눈으로 확인하려고 그림을 기록에 글자로 남긴다
+      - name: 그림을 기록에 남기기(임시)
+        if: ${{ !cancelled() }}
+        run: |
+          (cd snapshots && zip -q -r "$RUNNER_TEMP/pick.zip" . -i '*/notch-*-dark.png' '*/settings-*-light.png' '*/*popover*-light.png' '*/drawer*-light.png' '*/onboarding-light.png' '*/menu-labels-dark.png')
+          echo "ZIP-SHA256 $(shasum -a 256 "$RUNNER_TEMP/pick.zip" | cut -d' ' -f1) $(stat -f %z "$RUNNER_TEMP/pick.zip")"
+          echo 'ZIP-BEGIN macos.zip'
+          base64 -b 4000 -i "$RUNNER_TEMP/pick.zip"
+          echo 'ZIP-END'
+
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
