@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 @Observable
 public final class FileTrayModule: NotchModule {
     public let id = "tray"
-    public let title = "파일 트레이"
+    public let title = String(localized: "파일 트레이")
     public let symbol = "tray"
 
     public private(set) var items: [TrayItem] = []
@@ -26,7 +26,7 @@ public final class FileTrayModule: NotchModule {
     public init() {}
 
     public var compactPriority: Int? { flash.value != nil ? NotchPriority.alert : nil }
-    public var compactWingWidth: CGFloat { 120 }
+    public var compactWingWidth: CGFloat { NotchWing.width(atLeast: 120, icon: 18, text: flashText) }
     public var acceptsFileDrops: Bool { true }
 
     // MARK: - 켜기·끄기
@@ -111,16 +111,17 @@ public final class FileTrayModule: NotchModule {
 
     // MARK: - 노치 화면
 
+    private var flashText: String { String(localized: "\(flash.value ?? 0)개 담음") }
+
     public func compactLeading() -> AnyView {
         AnyView(Image(systemName: "tray.and.arrow.down.fill")
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 10))
     }
 
     public func compactTrailing() -> AnyView {
-        AnyView(Text("\(flash.value ?? 0)개 담음")
+        AnyView(Text(flashText)
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, alignment: .trailing)

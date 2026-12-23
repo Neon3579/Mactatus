@@ -148,7 +148,7 @@ struct DrawerSnapshotPreview: View {
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.prefix(9)
         let items = apps.enumerated().map { index, app in
             MenuBarItem(key: "\(app.bundleIdentifier ?? "app")#0", pid: app.processIdentifier, bundleID: app.bundleIdentifier,
-                        appName: app.localizedName ?? "앱", title: "", index: 0,
+                        appName: app.localizedName ?? String(localized: "앱"), title: "", index: 0,
                         frame: CGRect(x: 800 + index * 30, y: 4, width: 24, height: 24), isHidden: false, isOwn: false, isSystem: false)
         }
         return DrawerContent(isTrusted: trusted, items: items, notice: nil,

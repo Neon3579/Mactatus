@@ -82,9 +82,9 @@ struct UsagePopover: View {
     }
 
     private func updatedText(now: Date) -> String {
-        guard let last = store.lastRefresh else { return "불러오는 중…" }
+        guard let last = store.lastRefresh else { return String(localized: "불러오는 중…") }
         let minutes = Int(now.timeIntervalSince(last) / 60)
-        return minutes < 1 ? "방금 업데이트" : "\(minutes)분 전 업데이트"
+        return minutes < 1 ? String(localized: "방금 업데이트") : String(localized: "\(minutes)분 전 업데이트")
     }
 
     private var footer: some View {

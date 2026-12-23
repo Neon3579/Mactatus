@@ -46,6 +46,10 @@ struct BluetoothDeviceTests {
         func name(_ text: String) -> String { BluetoothDeviceInfo(id: "x", name: text, symbol: "", battery: BatteryLevels()).shortName }
         #expect(name("홍길동의 AirPods Pro") == "AirPods Pro")
         #expect(name("Kim's AirPods") == "AirPods")
+        #expect(name("Alex’s AirPods Max") == "AirPods Max")
+        #expect(name("太郎のAirPods Pro") == "AirPods Pro")
+        #expect(name("小明的 AirPods Pro") == "AirPods Pro")
+        #expect(name("홍길동의 ") == "홍길동의 ")
         #expect(name("Magic Keyboard") == "Magic Keyboard")
     }
 

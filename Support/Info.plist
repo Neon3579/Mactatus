@@ -17,20 +17,20 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>ko</string>
+	<string>en</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>블루투스 기기가 연결되거나 끊길 때 노치에 알리고 배터리를 보여주려면 필요해요.</string>
+	<string>Needed to show in the notch when Bluetooth devices connect or disconnect, along with their battery level.</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>데스크톱에 저장된 새 스크린샷을 노치에 보여주고 복사·옮기기·마크업하려면 필요해요.</string>
+	<string>Needed to show new screenshots saved to the desktop in the notch, and to copy, move, or mark them up.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>다운로드가 끝난 파일을 노치에 보여주고 열거나 옮기려면 필요해요.</string>
+	<string>Needed to show finished downloads in the notch, and to open or move them.</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Neon3579 · MIT(비상업)</string>
+	<string>© 2026 Neon3579 · MIT (non-commercial)</string>
 </dict>
 </plist>

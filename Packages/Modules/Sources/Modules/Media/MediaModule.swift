@@ -9,7 +9,7 @@ import SwiftUI
 @Observable
 public final class MediaModule: NotchModule {
     public let id = "media"
-    public let title = "음악"
+    public let title = String(localized: "음악")
     public let symbol = "music.note"
 
     public private(set) var nowPlaying: NowPlaying?

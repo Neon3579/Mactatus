@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 노치에 들어가는 기능(음악, 블루투스, 다운로드…). 각 모듈이 미니 내용·펼친 내용·우선순위를 직접 정한다.
@@ -27,6 +28,17 @@ public extension NotchModule {
     var compactWingWidth: CGFloat { 72 }
     var showsTab: Bool { true }
     var acceptsFileDrops: Bool { false }
+}
+
+/// 미니 날개의 폭.
+public enum NotchWing {
+    /// 그림과 짧은 글(11pt)로 된 미니 알림의 폭. 언어마다 글 길이가 달라서, 글이 다 들어가지 않으면 그만큼 넓힌다.
+    public static func width(atLeast minimum: CGFloat, icon: CGFloat, text: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
+        // 양 끝 여백 10씩, 그림과 글 사이 8
+        return max(minimum, (icon + textWidth + 28).rounded(.up))
+    }
 }
 
 /// 몇 초 동안만 보이는 미니 알림(연결됨·충전 중·다운로드 완료 등). 새 알림이 오면 시간을 다시 잰다.

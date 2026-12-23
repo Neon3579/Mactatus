@@ -99,7 +99,7 @@ struct SystemPopover: View {
 // MARK: - 카드들
 
 private struct CardHeader: View {
-    let title: String
+    let title: LocalizedStringKey
     let value: String
     var detail: String? = nil
 
@@ -121,7 +121,7 @@ private struct CPUCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             CardHeader(title: "CPU", value: MetricsFormat.percent(cpu.total),
-                       detail: "사용자 \(MetricsFormat.percent(cpu.user)) · 시스템 \(MetricsFormat.percent(cpu.system))")
+                       detail: String(localized: "사용자 \(MetricsFormat.percent(cpu.user)) · 시스템 \(MetricsFormat.percent(cpu.system))"))
             Sparkline(values: history, color: statusColor(cpu.total)).frame(height: 30)
             CoreBars(cores: cpu.cores)
             if !processes.isEmpty {
@@ -150,10 +150,10 @@ private struct CoreBars: View {
     let cores: [CoreReading]
 
     var body: some View {
-        let groups: [(String, [CoreReading])] = [
-            ("효율", cores.filter { $0.kind == .efficiency }),
-            ("성능", cores.filter { $0.kind == .performance }),
-            ("코어", cores.filter { $0.kind == .unknown }),
+        let groups = [
+            (String(localized: "효율"), cores.filter { $0.kind == .efficiency }),
+            (String(localized: "성능"), cores.filter { $0.kind == .performance }),
+            (String(localized: "코어"), cores.filter { $0.kind == .unknown }),
         ].filter { !$0.1.isEmpty }
         HStack(alignment: .bottom, spacing: 12) {
             ForEach(groups, id: \.0) { name, group in
@@ -208,9 +208,9 @@ private struct MemoryCard: View {
             }
             .frame(height: 6)
             HStack(spacing: 10) {
-                legend("앱", memory.app, .blue)
-                legend("고정", memory.wired, .orange)
-                legend("압축", memory.compressed, .purple)
+                legend(String(localized: "앱"), memory.app, .blue)
+                legend(String(localized: "memory.wired", defaultValue: "고정"), memory.wired, .orange)
+                legend(String(localized: "압축"), memory.compressed, .purple)
                 Spacer(minLength: 0)
             }
             Text("스왑 \(MetricsFormat.memory(memory.swapUsed)) · 캐시된 파일 \(MetricsFormat.memory(memory.cached))")
@@ -279,7 +279,7 @@ private struct DiskCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            CardHeader(title: "디스크", value: "\(MetricsFormat.storage(disk.available)) 남음", detail: disk.volumeName)
+            CardHeader(title: "디스크", value: String(localized: "\(MetricsFormat.storage(disk.available)) 남음"), detail: disk.volumeName)
             FractionBar(fraction: disk.usedFraction, color: statusColor(disk.usedFraction))
             Text("전체 \(MetricsFormat.storage(disk.total)) · 읽기 \(MetricsFormat.rate(disk.readRate)) · 쓰기 \(MetricsFormat.rate(disk.writeRate))")
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -303,20 +303,22 @@ private struct BatteryCard: View {
 
     private var state: String {
         if battery.isCharging {
-            return battery.minutesToFull.map { "충전 중 · \(MetricsFormat.duration(minutes: $0)) 후 완료" } ?? "충전 중"
+            return battery.minutesToFull.map { String(localized: "충전 중 · \(MetricsFormat.duration(minutes: $0)) 후 완료") }
+                ?? String(localized: "충전 중")
         }
-        if battery.onAC { return "전원 연결됨" }
-        return battery.minutesRemaining.map { "\(MetricsFormat.duration(minutes: $0)) 남음" } ?? "배터리 사용 중"
+        if battery.onAC { return String(localized: "전원 연결됨") }
+        return battery.minutesRemaining.map { String(localized: "battery.timeLeft", defaultValue: "\(MetricsFormat.duration(minutes: $0)) 남음") }
+            ?? String(localized: "배터리 사용 중")
     }
 
     private var details: [String] {
         var parts: [String] = []
-        if let health = battery.health { parts.append("최대 용량 \(MetricsFormat.percent(health))") }
-        if let cycles = battery.cycleCount { parts.append("충전 \(cycles)회") }
-        if let watts = battery.watts, !battery.onAC, watts < 0 { parts.append(String(format: "소비 %.1fW", -watts)) }
-        if let adapter = battery.adapterWatts { parts.append("충전기 \(adapter)W") }
+        if let health = battery.health { parts.append(String(localized: "최대 용량 \(MetricsFormat.percent(health))")) }
+        if let cycles = battery.cycleCount { parts.append(String(localized: "충전 \(cycles)회")) }
+        if let watts = battery.watts, !battery.onAC, watts < 0 { parts.append(String(localized: "소비 \(String(format: "%.1f", -watts))W")) }
+        if let adapter = battery.adapterWatts { parts.append(String(localized: "충전기 \(adapter)W")) }
         if let soc = sensors?.socTemperature { parts.append("SoC \(Int(soc.rounded()))℃") }
-        if let temp = battery.temperature { parts.append("배터리 \(Int(temp.rounded()))℃") }
+        if let temp = battery.temperature { parts.append(String(localized: "배터리 \(Int(temp.rounded()))℃")) }
         return parts
     }
 }

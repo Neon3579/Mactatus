@@ -11,7 +11,7 @@ import SwiftUI
 @Observable
 public final class ScreenshotModule: NotchModule {
     public let id = "screenshot"
-    public let title = "스크린샷"
+    public let title = String(localized: "screenshots.title", defaultValue: "스크린샷")
     public let symbol = "camera.viewfinder"
 
     /// 최근 스크린샷(최신 순, 8개)
@@ -28,7 +28,7 @@ public final class ScreenshotModule: NotchModule {
     public init() {}
 
     public var compactPriority: Int? { flash.value != nil ? NotchPriority.alert : nil }
-    public var compactWingWidth: CGFloat { 118 }
+    public var compactWingWidth: CGFloat { NotchWing.width(atLeast: 118, icon: 22, text: String(localized: "스크린샷")) }
 
     /// macOS 스크린샷 저장 위치(시스템 설정 → 스크린샷 옵션). 없으면 데스크톱
     public static var saveFolder: URL {
@@ -123,7 +123,6 @@ public final class ScreenshotModule: NotchModule {
                     .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 10))
     }
 
@@ -183,7 +182,7 @@ struct ScreenshotView: View {
         }
     }
 
-    private func button(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+    private func button(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12))
         }

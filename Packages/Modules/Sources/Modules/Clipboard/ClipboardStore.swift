@@ -36,10 +36,10 @@ public struct ClipboardItem: Codable, Sendable, Equatable, Identifiable {
             return text.split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .first { !$0.isEmpty } ?? ""
-        case .image: return sourceApp == Self.screenshotSource ? "스크린샷" : "이미지"
+        case .image: return sourceApp == Self.screenshotSource ? String(localized: "스크린샷") : String(localized: "이미지")
         case .files(let paths):
             guard let first = paths.first.map({ ($0 as NSString).lastPathComponent }) else { return "" }
-            return paths.count == 1 ? first : "\(first) 외 \(paths.count - 1)개"
+            return paths.count == 1 ? first : String(localized: "\(first) 외 \(paths.count - 1)개")
         }
     }
 
@@ -47,7 +47,7 @@ public struct ClipboardItem: Codable, Sendable, Equatable, Identifiable {
     var searchText: String {
         switch content {
         case .text(let text): text
-        case .image: sourceApp == Self.screenshotSource ? "스크린샷 이미지" : "이미지"
+        case .image: sourceApp == Self.screenshotSource ? "\(summary) \(String(localized: "이미지"))" : summary
         case .files(let paths): paths.joined(separator: " ")
         }
     }

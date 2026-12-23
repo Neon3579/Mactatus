@@ -52,7 +52,7 @@ public struct UsageSnapshot: Sendable, Equatable {
     public var mostConstrained: UsageWindow? { windows.max { $0.usedPercent < $1.usedPercent } }
 }
 
-/// 조회가 안 될 때 화면에 보여줄 이유.
+/// 조회가 안 될 때 화면에 보여줄 이유. `.failed("…")`처럼 적은 문구는 번역 대상이고, 앱 언어로 바뀐 글자가 `message`에 들어간다.
 public struct UsageIssue: Error, Sendable, Equatable, LocalizedError {
     public enum Kind: Sendable, Equatable {
         /// 설치·로그인이 안 됨 — 사용자가 이 서비스를 안 쓸 가능성이 큼
@@ -70,6 +70,7 @@ public struct UsageIssue: Error, Sendable, Equatable, LocalizedError {
     public var kind: Kind
     public var message: String
 
+    /// 이미 화면에 보여줄 글자인 경우(시스템이 준 오류 설명 등).
     public init(_ kind: Kind, _ message: String) {
         self.kind = kind
         self.message = message
@@ -77,11 +78,11 @@ public struct UsageIssue: Error, Sendable, Equatable, LocalizedError {
 
     public var errorDescription: String? { message }
 
-    public static func failed(_ message: String) -> UsageIssue { .init(.failed, message) }
-    public static func network(_ message: String) -> UsageIssue { .init(.network, message) }
-    public static func needsAction(_ message: String) -> UsageIssue { .init(.needsAction, message) }
-    public static func notConfigured(_ message: String) -> UsageIssue { .init(.notConfigured, message) }
-    public static func unsupported(_ message: String) -> UsageIssue { .init(.unsupported, message) }
+    public static func failed(_ message: LocalizedStringResource) -> UsageIssue { .init(.failed, String(localized: message)) }
+    public static func network(_ message: LocalizedStringResource) -> UsageIssue { .init(.network, String(localized: message)) }
+    public static func needsAction(_ message: LocalizedStringResource) -> UsageIssue { .init(.needsAction, String(localized: message)) }
+    public static func notConfigured(_ message: LocalizedStringResource) -> UsageIssue { .init(.notConfigured, String(localized: message)) }
+    public static func unsupported(_ message: LocalizedStringResource) -> UsageIssue { .init(.unsupported, String(localized: message)) }
 }
 
 /// 화면이 쓰는 서비스별 상태.

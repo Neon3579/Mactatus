@@ -34,9 +34,9 @@ public enum MemoryPressure: Sendable, Equatable {
 
     public var label: String {
         switch self {
-        case .normal: "정상"
-        case .warning: "주의"
-        case .critical: "위험"
+        case .normal: String(localized: "정상")
+        case .warning: String(localized: "주의")
+        case .critical: String(localized: "위험")
         }
     }
 }
@@ -97,10 +97,10 @@ public enum ThermalLevel: Sendable, Equatable {
 
     public var label: String {
         switch self {
-        case .nominal: "정상"
-        case .fair: "약간 따뜻함"
-        case .serious: "뜨거움"
-        case .critical: "매우 뜨거움"
+        case .nominal: String(localized: "정상")
+        case .fair: String(localized: "약간 따뜻함")
+        case .serious: String(localized: "뜨거움")
+        case .critical: String(localized: "매우 뜨거움")
         }
     }
 }

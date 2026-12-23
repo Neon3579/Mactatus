@@ -21,7 +21,7 @@ public enum CommandError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .launchFailed(let message): "실행 실패: \(message)"
+        case .launchFailed(let message): String(localized: "실행 실패: \(message)")
         }
     }
 }

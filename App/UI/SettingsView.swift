@@ -12,16 +12,22 @@ struct SettingsView: View {
     let drawer: DrawerController
     let notch: NotchHub
     let loginItem: LoginItem
+    let language: AppLanguage
     var onShowOnboarding: () -> Void = {}
 
     enum Pane: String, CaseIterable, Identifiable {
-        case general = "일반"
-        case usage = "AI 사용량"
-        case system = "시스템 리소스"
-        case drawer = "메뉴바 서랍"
-        case notch = "노치 허브"
+        case general, usage, system, drawer, notch
 
         var id: Self { self }
+        var title: LocalizedStringKey {
+            switch self {
+            case .general: "일반"
+            case .usage: "AI 사용량"
+            case .system: "시스템 리소스"
+            case .drawer: "메뉴바 서랍"
+            case .notch: "노치 허브"
+            }
+        }
         var symbol: String {
             switch self {
             case .general: "gearshape"
@@ -38,28 +44,47 @@ struct SettingsView: View {
     var body: some View {
         NavigationSplitView {
             List(Pane.allCases, selection: $selection) { pane in
-                Label(pane.rawValue, systemImage: pane.symbol).tag(pane)
+                Label(pane.title, systemImage: pane.symbol).tag(pane)
             }
             .navigationSplitViewColumnWidth(180)
         } detail: {
-            switch selection {
-            case .general: GeneralPane(loginItem: loginItem, onShowOnboarding: onShowOnboarding)
-            case .usage: UsagePane(settings: settings, usage: usage)
-            case .system: SystemPane(settings: settings)
-            case .drawer: DrawerPane(settings: settings, drawer: drawer)
-            case .notch: NotchPane(settings: settings, notch: notch)
-            }
+            detail(selection)
         }
         .frame(width: 660, height: 460)
+    }
+
+    /// 한 쪽의 내용(스냅샷 확인에도 쓴다)
+    @ViewBuilder
+    func detail(_ pane: Pane) -> some View {
+        switch pane {
+        case .general: GeneralPane(loginItem: loginItem, language: language, onShowOnboarding: onShowOnboarding)
+        case .usage: UsagePane(settings: settings, usage: usage)
+        case .system: SystemPane(settings: settings)
+        case .drawer: DrawerPane(settings: settings, drawer: drawer)
+        case .notch: NotchPane(settings: settings, notch: notch)
+        }
     }
 }
 
 private struct GeneralPane: View {
     let loginItem: LoginItem
+    @Bindable var language: AppLanguage
     let onShowOnboarding: () -> Void
 
     var body: some View {
         Form {
+            Section {
+                Picker("화면 언어 (Language)", selection: $language.selection) {
+                    Text("시스템 설정 따름").tag("")
+                    Divider()
+                    ForEach(AppLanguage.choices, id: \.code) { Text(verbatim: $0.name).tag($0.code) }
+                }
+                if language.needsRestart {
+                    LabeledContent("앱을 다시 시작하면 고른 언어로 보여요.") {
+                        Button("지금 다시 시작") { language.restart() }
+                    }
+                }
+            }
             Section {
                 Toggle("로그인할 때 자동으로 실행", isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
                 if let message = loginItem.message {
@@ -70,7 +95,7 @@ private struct GeneralPane: View {
                 Button("처음 안내 다시 보기…", action: onShowOnboarding)
             }
             Section {
-                LabeledContent("버전", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "개발 빌드")
+                LabeledContent("버전", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? String(localized: "개발 빌드"))
             }
         }
         .formStyle(.grouped)
@@ -94,7 +119,10 @@ private struct UsagePane: View {
             }
             Section("조회") {
                 Picker("새로 고침 주기", selection: $settings.refreshMinutes) {
-                    ForEach([1, 3, 5, 10, 15], id: \.self) { Text("\($0)분").tag($0) }
+                    ForEach([1, 3, 5, 10, 15], id: \.self) { minutes in
+                        // 남은 시간의 "5분"(5 min)과 영어가 달라서 번역 열쇠를 따로 둔다
+                        Text(LocalizedStringResource("interval.minutes", defaultValue: "\(minutes)분")).tag(minutes)
+                    }
                 }
             }
             Section("알림") {
@@ -190,9 +218,7 @@ private struct NotchPane: View {
                 Toggle("⌘⇧V로 기록 창 열기", isOn: $settings.clipboardHotkeyEnabled)
                     .disabled(!settings.clipboardEnabled)
                 Picker("남길 개수", selection: $settings.clipboardLimit) {
-                    Text("20개").tag(20)
-                    Text("50개").tag(50)
-                    Text("100개").tag(100)
+                    ForEach([20, 50, 100], id: \.self) { Text("\($0)개").tag($0) }
                 }
                 .disabled(!settings.clipboardEnabled)
                 Text("복사한 글·이미지·파일과 클립보드로 찍은 스크린샷, 파일로 저장된 새 스크린샷을 기록해요. 이 맥에만 저장되고, 비밀번호 관리자가 표시한 내용은 남기지 않아요. 켜면 macOS가 다른 앱에서 붙여넣기를 허용할지 물을 수 있어요. ⌘⇧V 창에서 고르면 바로 붙여넣어요(손쉬운 사용 권한 필요).")

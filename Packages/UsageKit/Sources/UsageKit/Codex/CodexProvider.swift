@@ -125,7 +125,7 @@ enum CodexAppServer {
         let writer = input.fileHandleForWriting
         // 프로세스 전체의 SIGPIPE 처리 방식을 바꾸지 않는다.
         guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
-            throw UsageIssue.failed("codex 입력 파이프 설정 실패")
+            throw UsageIssue.failed("codex를 실행하지 못했어요.")
         }
         output.fileHandleForReading.readabilityHandler = { handle in
             if reply.receive(handle.availableData) { found.fire() }
@@ -134,7 +134,7 @@ enum CodexAppServer {
             output.fileHandleForReading.readabilityHandler = nil
             try? writer.close()
         }
-        do { try process.run() } catch { throw UsageIssue.failed("codex 실행 실패: \(error.localizedDescription)") }
+        do { try process.run() } catch { throw UsageIssue.failed("codex를 실행하지 못했어요: \(error.localizedDescription)") }
 
         func send(_ message: [String: Any]) {
             guard let data = try? JSONSerialization.data(withJSONObject: message) else { return }
@@ -161,8 +161,9 @@ enum CodexAppServer {
         try Task.checkCancellation()
         if let data = reply.data, let message = JSON.object(data) {
             if let result = message["result"] as? [String: Any] { return result }
-            let error = (message["error"] as? [String: Any])?["message"] as? String ?? "알 수 없는 오류"
-            throw UsageIssue.failed("codex 응답 오류: \(error)")
+            if let error = (message["error"] as? [String: Any])?["message"] as? String {
+                throw UsageIssue.failed("codex 응답 오류: \(error)")
+            }
         }
         throw UsageIssue.failed("codex가 사용량을 돌려주지 않았어요.")
     }
@@ -193,7 +194,7 @@ public enum CodexUsageParser {
         var notes: [String] = []
         if let credits = root["rate_limit_reset_credits"] as? [String: Any],
            let count = credits["applicable_available_count"] as? Int, count > 0 {
-            notes.append("한도 즉시 리셋 쿠폰 \(count)개 사용 가능")
+            notes.append(String(localized: "한도 즉시 리셋 쿠폰 \(count)개 사용 가능"))
         }
         return UsageSnapshot(provider: .codex, source: "Codex", plan: UsageFormat.planName(root["plan_type"] as? String),
                              windows: windows, notes: notes, fetchedAt: now)
@@ -202,7 +203,7 @@ public enum CodexUsageParser {
     private static func whamWindow(_ w: [String: Any], id: String, prefix: String?) -> UsageWindow? {
         guard let used = JSON.double(w["used_percent"]) else { return nil }
         let seconds = JSON.double(w["limit_window_seconds"])
-        let base = seconds.map { UsageFormat.windowTitle(seconds: $0) } ?? "한도"
+        let base = seconds.map { UsageFormat.windowTitle(seconds: $0) } ?? String(localized: "한도")
         return UsageWindow(id: id, title: prefix.map { "\($0) · \(base)" } ?? base, usedPercent: used,
                            resetsAt: UsageFormat.epochDate(w["reset_at"]))
     }
@@ -213,13 +214,13 @@ public enum CodexUsageParser {
         var windows: [UsageWindow] = []
         for key in ["primary", "secondary"] {
             guard let w = limits[key] as? [String: Any], let used = JSON.double(w["usedPercent"]) else { continue }
-            let title = JSON.double(w["windowDurationMins"]).map { UsageFormat.windowTitle(seconds: $0 * 60) } ?? "한도"
+            let title = JSON.double(w["windowDurationMins"]).map { UsageFormat.windowTitle(seconds: $0 * 60) } ?? String(localized: "한도")
             windows.append(UsageWindow(id: key, title: title, usedPercent: used, resetsAt: UsageFormat.epochDate(w["resetsAt"])))
         }
         guard !windows.isEmpty else { throw UsageIssue.failed("Codex 응답에 한도 정보가 없어요.") }
-        var notes = ["codex app-server 기준"]
+        var notes = [String(localized: "codex app-server 기준")]
         if let count = (result["rateLimitResetCredits"] as? [String: Any])?["availableCount"] as? Int, count > 0 {
-            notes.append("무료 리셋 쿠폰 \(count)개 보유")
+            notes.append(String(localized: "무료 리셋 쿠폰 \(count)개 보유"))
         }
         return UsageSnapshot(provider: .codex, source: "Codex", plan: UsageFormat.planName(limits["planType"] as? String),
                              windows: windows, notes: notes, fetchedAt: now)

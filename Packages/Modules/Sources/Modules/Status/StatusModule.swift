@@ -12,7 +12,7 @@ import SwiftUI
 @Observable
 public final class StatusModule: NotchModule {
     public let id = "status"
-    public let title = "상태"
+    public let title = String(localized: "상태")
     public let symbol = "bolt"
 
     public enum StatusEvent: Sendable, Equatable {
@@ -21,6 +21,17 @@ public final class StatusModule: NotchModule {
         case lowPower(Bool)
         case capsLock(Bool)
         case volume(level: Double, muted: Bool)
+
+        /// 미니에 적는 글. 볼륨은 글 대신 막대를 그린다
+        var text: String? {
+            switch self {
+            case .charging(let percent): percent.map { "\($0)%" } ?? String(localized: "충전 중")
+            case .onBattery(let percent): percent.map { "\($0)%" } ?? String(localized: "배터리")
+            case .lowPower(let on): on ? String(localized: "저전력 켬") : String(localized: "저전력 끔")
+            case .capsLock(let on): on ? String(localized: "켬") : String(localized: "끔")
+            case .volume: nil
+            }
+        }
     }
 
     public let flash = NotchFlash<StatusEvent>()
@@ -45,11 +56,12 @@ public final class StatusModule: NotchModule {
     public var compactPriority: Int? { flash.value != nil ? NotchPriority.alert : nil }
     public var showsTab: Bool { false }
     public var compactWingWidth: CGFloat {
-        switch flash.value {
+        let width: CGFloat = switch flash.value {
         case .volume: 96
         case .lowPower, .capsLock: 116
         default: 100
         }
+        return NotchWing.width(atLeast: width, icon: 26, text: flash.value?.text ?? "")
     }
 
     // MARK: - 켜기·끄기
@@ -283,7 +295,6 @@ struct StatusCompactIcon: View {
         }
         .font(.system(size: 13, weight: .semibold))
         .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 6)
     }
 
@@ -303,12 +314,7 @@ struct StatusCompactValue: View {
 
     var body: some View {
         Group {
-            switch event {
-            case .charging(let percent): Text(percent.map { "\($0)%" } ?? "충전 중")
-            case .onBattery(let percent): Text(percent.map { "\($0)%" } ?? "배터리")
-            case .lowPower(let on): Text(on ? "저전력 켬" : "저전력 끔")
-            case .capsLock(let on): Text(on ? "켬" : "끔")
-            case .volume(let level, let muted):
+            if case .volume(let level, let muted) = event {
                 Capsule().fill(.white.opacity(0.2))
                     .overlay(alignment: .leading) {
                         GeometryReader { proxy in
@@ -316,7 +322,8 @@ struct StatusCompactValue: View {
                         }
                     }
                     .frame(width: 40, height: 5)
-            case nil: EmptyView()
+            } else if let text = event?.text {
+                Text(text)
             }
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())

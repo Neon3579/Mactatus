@@ -23,7 +23,7 @@ public actor GeminiProvider: UsageProvider {
             }
         }
         var snapshot = try await AntigravityQuota.fetch()
-        if cliUnsupportedUntil != nil { snapshot.notes.append("Gemini CLI 무료 등급이 종료돼 Antigravity 기준으로 보여줘요") }
+        if cliUnsupportedUntil != nil { snapshot.notes.append(String(localized: "Gemini CLI 무료 등급이 종료돼 Antigravity 기준으로 보여줘요")) }
         return snapshot
     }
 }
@@ -140,7 +140,7 @@ public enum GeminiQuotaParser {
         }
         var windows: [UsageWindow] = []
         for group in groups {
-            let name = group["displayName"] as? String ?? "모델"
+            let name = group["displayName"] as? String ?? String(localized: "모델")
             // "Gemini 4 Argon"은 이름에 Gemini가 들어 있지만 따로 세는 한도라 먼저 가른다
             let short = name.localizedCaseInsensitiveContains("argon") ? "Argon"
                 : name.localizedCaseInsensitiveContains("gemini") ? "Gemini"
@@ -153,13 +153,14 @@ public enum GeminiQuotaParser {
                 // proto3 JSON은 0인 값을 빼고 보낸다: 리셋 시각은 있는데 남은 비율이 없으면 다 쓴 것(0)
                 if remaining == nil, reset != nil { remaining = 0 }
                 guard let remaining else { continue }
-                let window = switch bucket["window"] as? String {
-                case "5h": "5시간"
-                case "weekly": "주간"
+                let length = bucket["window"] as? String
+                let window = switch length {
+                case "5h": UsageFormat.fiveHours
+                case "weekly": UsageFormat.weekly
                 case let other?: other
-                case nil: bucket["displayName"] as? String ?? "한도"
+                case nil: bucket["displayName"] as? String ?? String(localized: "한도")
                 }
-                windows.append(UsageWindow(id: bucket["bucketId"] as? String ?? "\(short).\(window)", title: "\(short) · \(window)",
+                windows.append(UsageWindow(id: bucket["bucketId"] as? String ?? "\(short).\(length ?? "limit")", title: "\(short) · \(window)",
                                            usedPercent: (1 - remaining) * 100, resetsAt: reset))
             }
         }

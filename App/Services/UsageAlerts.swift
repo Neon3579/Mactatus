@@ -27,6 +27,7 @@ final class UsageAlerts {
         guard settings.alertsEnabled else { return }
         for window in snapshot.windows {
             let key = "\(snapshot.provider.rawValue).\(window.id)"
+            let name = "\(snapshot.provider.displayName) \(window.title)"
             let previous = lastPercent[key]
             lastPercent[key] = window.usedPercent
 
@@ -37,12 +38,12 @@ final class UsageAlerts {
             if level > notifiedLevel[cycle, default: 0] {
                 notifiedLevel[cycle] = level
                 post(id: cycle,
-                     title: "\(snapshot.provider.displayName) \(window.title) 한도 \(Int(window.usedPercent.rounded()))%",
-                     body: UsageFormat.resetText(window.resetsAt).map { "\($0)돼요." } ?? "남은 한도를 확인해 주세요.")
+                     title: String(localized: "\(name) 한도 \(Int(window.usedPercent.rounded()))%"),
+                     body: UsageFormat.resetSentence(window.resetsAt) ?? String(localized: "남은 한도를 확인해 주세요."))
             }
 
             if settings.resetAlertsEnabled, let previous, previous >= Double(settings.warnPercent), window.usedPercent < 10 {
-                post(id: key + ".reset", title: "\(snapshot.provider.displayName) \(window.title) 한도가 리셋됐어요", body: "다시 쓸 수 있어요.")
+                post(id: key + ".reset", title: String(localized: "\(name) 한도가 리셋됐어요"), body: String(localized: "다시 쓸 수 있어요."))
             }
         }
     }

@@ -13,7 +13,7 @@ import SwiftUI
 @Observable
 public final class ClipboardModule: NotchModule {
     public let id = "clipboard"
-    public let title = "클립보드"
+    public let title = String(localized: "클립보드")
     public let symbol = "doc.on.clipboard"
 
     public private(set) var items: [ClipboardItem] = []
