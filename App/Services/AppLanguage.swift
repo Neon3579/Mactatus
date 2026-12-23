@@ -34,11 +34,19 @@ final class AppLanguage {
     }
 
     /// 앱을 껐다가 다시 켠다. 이 앱이 끝나기를 기다렸다가 여는 일은 잠깐 띄운 셸이 맡는다.
+    /// 방금 꺼진 앱을 열라는 요청은 macOS가 흘려버릴 때가 있어서(macOS 27.0.1), 켜질 때까지 다시 연다.
     func restart() {
+        let script = """
+            while kill -0 "$1" 2>/dev/null; do sleep 0.1; done
+            for try in 1 2 3 4 5 6 7 8 9 10; do
+              open "$2"; sleep 1
+              pgrep -qx "$3" && exit
+            done
+            """
         let shell = Process()
         shell.executableURL = URL(fileURLWithPath: "/bin/sh")
-        shell.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; open \"$2\"", "sh",
-                           String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        shell.arguments = ["-c", script, "sh", String(ProcessInfo.processInfo.processIdentifier),
+                           Bundle.main.bundlePath, ProcessInfo.processInfo.processName]
         do { try shell.run() } catch { return }
         NSApp.terminate(nil)
     }
