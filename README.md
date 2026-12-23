@@ -10,7 +10,7 @@
 
 ## EN
 
-Mactatus keeps AI usage limits (Claude Code, Codex, Gemini or Antigravity) and system activity in view, and adds music controls, downloads, screenshots, clipboard history, a file tray and Bluetooth devices. On macOS it lives in the menu bar and the notch. On Windows everything sits in one island at the top of the screen. The interface of both apps is in Korean.
+Mactatus keeps AI usage limits (Claude Code, Codex, Gemini or Antigravity) and system activity in view, and adds music controls, downloads, screenshots, clipboard history, a file tray and Bluetooth devices. On macOS it lives in the menu bar and the notch. On Windows everything sits in one island at the top of the screen. Both apps are available in English, Korean, Japanese and Simplified Chinese. They follow your system language, and you can choose another one in settings.
 
 ### macOS 26 or later
 
@@ -32,7 +32,7 @@ cd Mactatus && scripts/run.sh
 ### Windows 11 x64
 
 1. Download the **Windows x64 ZIP** from [Releases](https://github.com/Neon3579/Mactatus/releases). Extract the entire archive to a permanent folder and open `Mactatus.exe`.
-2. Press **Ctrl+Alt+I** to open the island. Click outside to collapse it. Right-click a tray icon and choose **설정** to customize the summary, tabs and theme.
+2. Press **Ctrl+Alt+I** to open the island. Click outside to collapse it. Right-click a tray icon and choose **Settings** to customize the summary, tabs and theme. Versions up to v0.2.2 are in Korean only.
 3. Open the notification tab and allow access when prompted. You can hide message previews while keeping the app name visible.
 
 The EXE is unsigned. For build instructions, all features and the optional registration for real-time notification events (`register-identity.cmd`), see the [Windows guide](windows/README.md#en).
@@ -49,7 +49,7 @@ The EXE is unsigned. For build instructions, all features and the optional regis
 
 ## KR
 
-Mactatus는 AI 사용 한도(Claude Code·Codex·Gemini 또는 Antigravity)와 시스템 상태를 한눈에 보여 주고, 음악·다운로드·스크린샷·클립보드 기록·파일 트레이·블루투스 기기를 가까이 둡니다. macOS에서는 메뉴바와 노치에, Windows에서는 화면 위쪽의 다이나믹 아일랜드 하나에 모여 있습니다. 두 앱 모두 화면 언어는 한국어입니다.
+Mactatus는 AI 사용 한도(Claude Code·Codex·Gemini 또는 Antigravity)와 시스템 상태를 한눈에 보여 주고, 음악·다운로드·스크린샷·클립보드 기록·파일 트레이·블루투스 기기를 가까이 둡니다. macOS에서는 메뉴바와 노치에, Windows에서는 화면 위쪽의 다이나믹 아일랜드 하나에 모여 있습니다. 두 앱 모두 한국어·영어·일본어·중국어(간체)로 볼 수 있습니다. 컴퓨터의 언어를 따르고, 설정에서 다른 언어를 고를 수도 있습니다.
 
 ### macOS 26 이상
 

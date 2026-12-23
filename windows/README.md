@@ -4,15 +4,15 @@
 
 ## EN
 
-Mactatus puts system metrics, AI usage limits, music controls, downloads, notifications, clipboard history, a file tray and Bluetooth devices in a single panel at the top of your screen. The Windows interface is in Korean.
+Mactatus puts system metrics, AI usage limits, music controls, downloads, notifications, clipboard history, a file tray and Bluetooth devices in a single panel at the top of your screen. The interface is available in English, Korean, Japanese and Simplified Chinese. It follows your Windows display language, and you can choose another one in **Settings → General → Display language**. Versions up to v0.2.2 are in Korean only.
 
 ### Run on Windows 11 x64
 
-1. Download the Windows x64 ZIP from [Releases](https://github.com/Neon3579/Mactatus/releases). Extract the entire archive to a folder you plan to keep, then run `Mactatus.exe`. A short guide opens on the first start; reopen it from **설정 → 일반**.
-2. Press **Ctrl+Alt+I** to toggle the island. Hover over an icon to see its name. Scroll down at the top center of the main display to bring the summary forward. Click an item to open its tab or click outside to collapse. Right-click a tray icon and choose **설정** for settings.
+1. Download the Windows x64 ZIP from [Releases](https://github.com/Neon3579/Mactatus/releases). Extract the entire archive to a folder you plan to keep, then run `Mactatus.exe`. A short guide opens on the first start; reopen it from **Settings → General**.
+2. Press **Ctrl+Alt+I** to toggle the island. Hover over an icon to see its name. Scroll down at the top center of the main display to bring the summary forward. Click an item to open its tab or click outside to collapse. Right-click a tray icon and choose **Settings** for settings.
 3. To see notifications from other apps, allow notification access when Windows asks. Preview cards fit the visible content, up to three body lines and 412×128 DIP. Cards close after five seconds, even while hovered. Swipe left, right or up to dismiss a card, or click to open its app. Turning previews off hides the title and body. Notification text stays in memory.
 
-In **설정 → 요약 화면**, select an AI service and set its limit below the slot. Choose **5시간** (five hours), **주간** (weekly) or **자동** (highest usage). The one-line summary shows the service name and percentage. A dash means the selected limit is unavailable.
+In **Settings → Summary**, select an AI service and set its limit below the slot. Choose **5-hour**, **Weekly** or **Auto (highest usage)**. The one-line summary shows the service name and percentage. A dash means the selected limit is unavailable.
 
 ### Optional real-time notification events
 
@@ -42,6 +42,7 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 | 다이나믹 아일랜드 — 펼침 | 탭: **AI 사용량**(서비스별 한도 막대·리셋까지 남은 시간, 새로 고침) · **시스템**(CPU 그래프·많이 쓰는 프로그램, 메모리, GPU·네트워크, 디스크, 배터리) · **알림**(알림 센터의 최근 알림) · **음악**(앨범아트·재생 위치·이전·재생·다음) · **다운로드**(받는 중·최근 파일) · **파일 트레이**(끌어 놓은 파일, 끌어서 꺼내기) · **클립보드**(최근 스크린샷 8장과 기록을 함께 검색, 누르면 다시 복사) · **블루투스**(연결된 기기·배터리). 설정에서 끈 기능의 탭은 없고, 블루투스 탭은 블루투스 어댑터가 있을 때만 |
 | 알림 영역 아이콘 두 개 | AI 사용량 · 시스템 리소스(각각 설정에서 끌 수 있음). 누르면 그 탭으로 아일랜드를 펼치고(열려 있으면 접음), 오른쪽 클릭하면 메뉴(다이나믹 아일랜드 펼치기 · 지금 새로 고침 · 설정… · Mactatus 종료) |
 | 설정 창 | 일반 · AI 사용량 · 시스템 리소스 · 다이나믹 아일랜드 · 요약 화면 · 테마 및 모양 · 알림 · 파일 및 미디어 · 클립보드. 아일랜드의 톱니바퀴를 누르면 현재 탭과 관련된 설정이 열린다. 변경 사항은 바로 저장된다. 일반 → 사용 안내에서 첫 실행 안내를 다시 볼 수 있다 |
+| 화면 언어 | 한국어·영어·일본어·중국어(간체). 처음에는 Windows 표시 언어를 따르고(네 언어가 아니면 영어), 일반 → 화면 언어에서 바꾸면 다시 켜지 않아도 바로 바뀐다 |
 | Windows 알림(풍선) | 한도 알림은 아일랜드에 띄우고, 띄울 수 없을 때(꺼짐·전체 화면·화면 잠김·이미 펼침·자동 알림 끔)만 Windows 알림으로 보낸다. 알림 영역 아이콘이 둘 다 꺼져 있으면 다음 조회 때 다시 시도한다 |
 
 아일랜드 쓰는 법
@@ -119,7 +120,7 @@ cargo test -p mactatus-core -p mactatus
 |---|---|
 | `Mactatus.exe` | 앱. 끄려면 오른쪽 클릭 → "Mactatus 종료" 또는 `taskkill /pid <pid>`(WM_CLOSE). 이미 켜져 있으면 그쪽 아일랜드를 펼치고(아일랜드를 꺼 두었으면 설정 창을 열고) 끝난다 |
 | `Mactatus.exe --settings` | 설정 창을 연다(이미 켜져 있으면 그쪽에서) |
-| `Mactatus.exe --snapshot <폴더>` | 아래 "화면 확인" |
+| `Mactatus.exe --snapshot <폴더> [--lang ko\|en\|ja\|zh-Hans]` | 아래 "화면 확인" |
 | `Mactatus.exe --metrics-detail` | 아래 "성능 확인" |
 
 ## 새 버전 올리기
@@ -138,7 +139,7 @@ cargo test -p mactatus-core -p mactatus
 build\Mactatus\Mactatus.exe --snapshot snapshots
 ```
 
-한 번 조회·측정한 뒤 화면을 열지 않고 아래 파일을 만들고 끝난다(2배 배율 PNG, 라이트·다크 바탕).
+한 번 조회·측정한 뒤 화면을 열지 않고 아래 파일을 만들고 끝난다(2배 배율 PNG, 라이트·다크 바탕). 화면 언어는 설정을 따르고, 끝에 `--lang en`처럼 붙이면 그 언어로 그린다. 글자를 고쳤으면 네 언어로 모두 그려 넘치거나 잘리는 곳이 없는지 본다.
 
 | 파일 | 내용 |
 |---|---|
@@ -192,7 +193,8 @@ windows/
 ├─ releases/                 릴리즈 설명 글(버전마다 하나)
 ├─ core/                     Windows API 없는 부분(어디서나 cargo test)
 │  └─ src/                   사용량 파서·조회·알림 계획, 측정 계산·표시 형식, 설정·설정 화면 항목(settings_ui),
-│                            단축키 글자, 아일랜드 규칙(크기·사용 안내·음악·다운로드·트레이·클립보드·블루투스)
+│                            단축키 글자, 아일랜드 규칙(크기·사용 안내·음악·다운로드·트레이·클립보드·블루투스),
+│                            화면 글자의 번역(i18n, 번역표는 i18n/tables)
 └─ app/                      Win32 앱
    ├─ build.rs · mactatus.manifest     실행 파일 리소스
    └─ src/
@@ -209,6 +211,7 @@ windows/
       ├─ modules/                       기능 모듈: 알림(비공식)·음악·상태·다운로드·트레이·스크린샷·클립보드·블루투스(배터리 비공식),
       │                                 폴더 지켜보기(watch.rs) · 파일 아이콘·미리보기(icons.rs)
       ├─ settings_window.rs · autostart.rs  설정 창(Direct2D로 직접 그림) · 자동 실행(HKCU Run)
+      ├─ language.rs                    화면 언어 정하기(설정 → Windows 표시 언어)
       ├─ tray.rs · tray_icons.rs        Shell_NotifyIcon · 아이콘 그림(게이지·숫자·그래프·칩)
       ├─ usage/ · http.rs · process.rs  서비스별 조회 · WinHTTP · 명령 실행(작업 개체)
       ├─ metrics/                       PDH 카운터 · 배터리 · 네트워크 · 측정 스레드
@@ -223,6 +226,7 @@ windows/
 - 화면은 Direct2D 소프트웨어 렌더링 + DirectWrite로 직접 그린다(GPU 장치를 만들지 않는다)
 - 아일랜드는 Classic Black이 기본이고 테마를 바꿀 수 있다. 그 밖의 색은 Windows 설정(다크·라이트·고대비·강조 색)에서 가져온다. 예외는 상태 색상 3개(초록 정상 / 노랑 70% 이상 / 빨강 90% 이상)
 - Windows API가 필요 없는 계산은 core에 두고 테스트한다
+- 화면 글자는 코드에 한국어로 적어 `t!`로 감싸고(나중에 보여줄 글자는 `msg!`), 번역은 `core/src/i18n/tables`에 한국어·영어·일본어·중국어 간체를 한 줄에 나란히 적는다. 번역표에 없는 글자나 이름이 다른 자리 표시는 컴파일 오류가 나고, 감싸지 않은 한국어와 쓰지 않는 번역은 core 테스트가 찾는다. 자세한 쓰는 법은 `core/src/i18n/mod.rs` 맨 위에 있다
 - `.cmd` 파일은 ASCII만 쓴다(한국어 코드 페이지의 cmd.exe가 UTF-8을 잘못 읽는다). 줄 끝은 CRLF(`.gitattributes`)
 - 비공식 경로(사용량 API, `NtQuerySystemInformation`의 문서에 없는 자리 등)는 파일 맨 위에 "비공식"과 확인한 버전을 적는다
 

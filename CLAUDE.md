@@ -28,9 +28,9 @@
 - 커밋을 올리면 GitHub Actions(`.github/workflows/check.yml`)가 macOS 26과 Windows에서 두 앱을 테스트·빌드하고 화면 그림을 만든다. 결과는 커밋 옆의 ✓·✕, 그림은 그 실행의 Artifacts(macOS 그림에 앱 아이콘이 비어 있는 것은 러너의 아이콘 서비스가 고장 나서다). 한쪽 컴퓨터에서만 고쳤어도 다른 쪽이 깨지지 않았는지 여기서 확인한다
 - `swift build` — 컴파일만 확인
 - `swift test` — 파서 테스트(`Packages/UsageKit/Tests`)
-- `scripts/build.sh [debug|release]` — `build/Mactatus.app`으로 묶고 서명(Apple Development 인증서가 없으면 임시 서명)
+- `scripts/build.sh [debug|release]` — `build/Mactatus.app`으로 묶고 서명(Apple Development 인증서가 없으면 임시 서명). release에서는 `scripts/check-strings.swift`가 빠진 번역을 찾아 있으면 멈춘다
 - `scripts/run.sh` — release로 빌드한 뒤 실행 중인 앱을 끄고 새로 띄움(`scripts/run.sh debug`로 디버그 빌드)
-- `build/Mactatus.app/Contents/MacOS/Mactatus --snapshot <폴더>` — 한 번 조회한 뒤 AI 사용량·시스템 팝오버, 메뉴바 라벨, 서랍, 노치(미니·펼침·빈 상태)를 라이트·다크 PNG로 저장하고 종료. 메뉴바·노치를 열지 않고 화면을 확인할 때 쓴다
+- `build/Mactatus.app/Contents/MacOS/Mactatus --snapshot <폴더>` — 한 번 조회한 뒤 AI 사용량·시스템 팝오버, 메뉴바 라벨, 서랍, 노치(미니·펼침·빈 상태·짧은 알림), 설정 창, 처음 안내를 라이트·다크 PNG로 저장하고 종료. 메뉴바·노치를 열지 않고 화면을 확인할 때 쓴다. 다른 언어로 보려면 뒤에 `-AppleLanguages "(ja)"`처럼 붙인다(`ko`·`en`·`ja`·`zh-Hans`)
 - `scripts/build-mediaremote.sh` — `Vendor/mediaremote-adapter`를 clang으로 빌드(`scripts/build.sh`가 부름). 소스가 없으면 음악 모듈이 "읽을 수 없음"으로 뜬다
 - `build/Mactatus.app/Contents/MacOS/Mactatus --metrics-detail` — 팝오버가 열린 것처럼 1초마다 전부 측정. 성능 확인용: 12초 뒤부터 60초 동안 `ps -o time= -p <pid>` 차이로 CPU 사용률을 잰다(목표 1% 미만)
 - 성능 문제를 찾을 때는 `sample <pid> 20 -file <파일>`로 프로파일을 떠서 무거운 함수를 확인한다
@@ -51,6 +51,16 @@
 - 메뉴바 아이템은 SwiftUI `MenuBarExtra` 대신 `StatusItemHost`로 직접 만든다(이름·처음 자리를 정할 수 있게). 자세한 이유는 docs/spike-results.md 8·9
 - 외부 의존성은 mediaremote-adapter(`Vendor/`)만. 다른 패키지를 추가하려면 먼저 사용자에게 물어보고, 넣으면 `THIRD-PARTY-NOTICES.md`에 라이선스를 적는다
 - 성능 목표: 대기 중 CPU 0.5% 미만, 메모리 100MB 미만. 타이머에 tolerance를 주고, 팝오버가 닫혀 있거나 화면이 잠기면 측정을 줄이거나 멈춘다
+
+## 화면 글자와 번역
+
+- 두 앱 모두 한국어·영어·일본어·중국어 간체로 나온다. **글자를 새로 넣거나 고치면 네 언어를 함께 고친다**(사용자 결정, 2026-12-23)
+- 코드에는 한국어 문장을 그대로 적는다. 그 문장이 번역을 찾는 열쇠다
+- macOS: SwiftUI의 `Text("…")`처럼 저절로 번역되는 자리가 아니면 `String(localized: "…")`로 감싼다. 조건에 따라 문장이 다르면 문장마다 따로 감싼다(`String(localized: a ? "…" : "…")`은 번역되지 않는다). 번역은 `Support/Localizable.xcstrings`, 권한 설명은 `Support/InfoPlist.xcstrings`에 있다
+- macOS: 같은 한국어를 자리마다 다르게 옮겨야 하면 `String(localized: "memory.wired", defaultValue: "고정")`처럼 따로 이름을 붙인다. 화면에 나오지 않는 한국어는 `Log.` 줄에 있거나 그 줄에 `번역 안 함`이라고 적혀 있어야 한다
+- Windows: `t!`로 감싸고 번역은 `windows/core/src/i18n/tables`에 적는다. 쓰는 법은 `windows/core/src/i18n/mod.rs` 맨 위에 있다
+- 운영체제에 있는 이름(시스템 설정, 손쉬운 사용, 작업 관리자 등)은 그 언어의 macOS·Windows가 쓰는 이름을 따르고, 설명에 나오는 버튼·메뉴 이름은 화면에 보이는 이름과 똑같이 적는다
+- 영어는 같은 말이 두 배까지 길어진다. 글자를 고쳤으면 네 언어의 `--snapshot` 그림에서 잘리거나 겹치는 곳이 없는지 본다
 
 ## 디자인
 
