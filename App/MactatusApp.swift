@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 아이콘을 남긴 채 끝나면 macOS 27의 메뉴 막대(MenuBarAgent)가 하나씩 치우다가, 아직 남은 아이콘을 다시 그리려고
     /// 방금 꺼진 앱을 켤 때가 있다(docs/spike-results.md 12).
     /// - `applicationShouldTerminate`에서 빼면 ⌘-끌기로 옮긴 자리가 지워진다(macOS 26.7.3). 끝나는 중에 빼면 남는다
-    /// - 그냥 잠들면 빼 달라는 요청이 0.1초쯤 늦게 나가서 런루프를 돌리며 기다린다. 치우는 데는 길어야 0.03초쯤 걸렸다(27.0.1)
+    /// - 그냥 잠들면 빼 달라는 요청이 0.1초쯤 늦게 나가서 런루프를 돌리며 기다린다. 치우는 데는 길어야 0.04초쯤 걸렸다(27.0.1)
     private func removeStatusItems() {
         usageItem?.uninstall()
         systemItem?.uninstall()
