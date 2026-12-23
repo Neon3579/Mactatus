@@ -55,9 +55,10 @@ enum DebugSnapshot {
         write(DrawerSnapshotPreview(trusted: true), to: directory, name: "drawer", width: 320)
         write(DrawerSnapshotPreview(trusted: false), to: directory, name: "drawer-permission", width: 320)
         writeNotch(to: directory)
-        // 설정 창의 오른쪽(왼쪽 목록 180을 뺀 폭). 노치 허브는 길어서 끝까지 보이게 높이를 늘린다
+        write(settingsView, to: directory, name: "settings", width: 660)
+        // 설정 창의 오른쪽(왼쪽 목록 180을 뺀 폭). 스크롤해야 보이는 것까지 나오게 높이를 늘린다
         for pane in SettingsView.Pane.allCases {
-            write(settingsView.detail(pane).frame(height: pane == .notch ? 1300 : 460), to: directory,
+            write(settingsView.detail(pane).frame(height: pane == .notch ? 920 : 680), to: directory,
                   name: "settings-\(pane.rawValue)", width: 480)
         }
         write(onboarding.preview, to: directory, name: "onboarding", width: 520)
