@@ -14,15 +14,21 @@ mkdir -p "$OUT"
   done
 } > "$OUT/tools.txt" 2>&1
 
-# 실제 앱: 지금 소스에서 컴파일러가 뽑는 글자
-mkdir -p .build/strings
-(
-  swift build -c release --product Mactatus -Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc "$ROOT/.build/strings" > "$OUT/app-build.txt" 2>&1
-  echo "끝: $?" >> "$OUT/app-build.txt"
-  cp -R .build/strings "$OUT/app-strings"
-  { time swift build -c release --product Mactatus -Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc "$ROOT/.build/strings" ; } > "$OUT/app-build-again.txt" 2>&1
-) &
-APP_BUILD=$!
+# 시스템에 들어 있는 번역 파일에서 정식 이름 찾기
+( time python3 -I .github/names.py "$OUT/names.txt" ) > "$OUT/names-log.txt" 2>&1 &
+NAMES=$!
+
+# macOS에 원래 들어 있는 도구와, 소스를 가볍게 훑어 뽑는 방법(extract)
+{
+  ls -l /usr/bin/jq /usr/bin/python3; /usr/bin/jq --version; /usr/bin/python3 --version
+  print 'import Foundation\nlet d = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [String: Any]\nprint(d.count)' > /tmp/t.swift
+  echo '{"a": 1}' > /tmp/t.json
+  time xcrun swift /tmp/t.swift /tmp/t.json
+  time xcrun swift /tmp/t.swift /tmp/t.json
+} > "$OUT/system-tools.txt" 2>&1
+mkdir -p "$OUT/extracted"
+xcrun xcstringstool extract --modern-localizable-strings --SwiftUI --all-potential-swift-keys --output-directory "$OUT/extracted" $(git ls-files App Packages | grep '\.swift$' | grep -v /Tests/) > "$OUT/extract.txt" 2>&1
+echo "끝: $?" >> "$OUT/extract.txt"
 
 # 작은 시험 패키지
 P=$ROOT/probe-package
@@ -178,14 +184,20 @@ JSON
   cp -R strings "$OUT/probe-strings"
   # 번역 파일로 바꾸기
   mkdir -p "$OUT/compiled"
-  xcrun xcstringstool compile Localizable.xcstrings InfoPlist.xcstrings --output-directory "$OUT/compiled" > "$OUT/compile.txt" 2>&1
+  for file in Localizable InfoPlist; do xcrun xcstringstool compile $file.xcstrings --output-directory "$OUT/compiled"; done > "$OUT/compile.txt" 2>&1
   echo "끝: $?" >> "$OUT/compile.txt"
   find "$OUT/compiled" -type f | sort >> "$OUT/compile.txt"
   for file in $(find "$OUT/compiled" -type f | sort); do echo "--- $file"; file "$file"; plutil -p "$file"; done >> "$OUT/compile.txt" 2>&1
   # 소스에서 새 글자 넣기(sync)
-  cp Localizable.xcstrings "$OUT/synced.xcstrings"
-  xcrun xcstringstool sync "$OUT/synced.xcstrings" --stringsdata $(find strings -name '*.stringsdata') > "$OUT/sync.txt" 2>&1
+  mkdir -p "$OUT/synced" "$OUT/synced2"
+  cp Localizable.xcstrings "$OUT/synced/"
+  xcrun xcstringstool sync "$OUT/synced/Localizable.xcstrings" --stringsdata $(find strings -name '*.stringsdata') > "$OUT/sync.txt" 2>&1
   echo "끝: $?" >> "$OUT/sync.txt"
+  # 두 번 해도 그대로인지
+  cp "$OUT/synced/Localizable.xcstrings" "$OUT/synced2/"
+  xcrun xcstringstool sync "$OUT/synced2/Localizable.xcstrings" --stringsdata $(find strings -name '*.stringsdata') >> "$OUT/sync.txt" 2>&1
+  cmp "$OUT/synced/Localizable.xcstrings" "$OUT/synced2/Localizable.xcstrings" >> "$OUT/sync.txt" 2>&1 && echo "두 번째도 같음" >> "$OUT/sync.txt"
+  mkdir -p "$OUT/compiled-synced"; xcrun xcstringstool compile "$OUT/synced/Localizable.xcstrings" --output-directory "$OUT/compiled-synced" >> "$OUT/sync.txt" 2>&1
   # 앱 묶음 네 가지: 개발 언어 ko/en, ko.lproj의 Localizable이 있을 때/없을 때
   BIN=$(swift build -c release --show-bin-path)
   for region in ko en; do
@@ -223,6 +235,6 @@ PLIST
     defaults read app.mactatus.probe.enwith
   } > "$OUT/relaunch.txt" 2>&1
 ) 
-wait $APP_BUILD
+wait $NAMES
 ls -R "$OUT" | head -100
-tail -3 "$OUT/app-build.txt" "$OUT/app-build-again.txt" "$OUT/probe-build.txt"
+tail -3 "$OUT/names-log.txt" "$OUT/probe-build.txt"
