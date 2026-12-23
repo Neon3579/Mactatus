@@ -23,12 +23,13 @@ jobs:
           swiftc -emit-localized-strings -version
       - name: 앱 만들기
         run: |
+          git apply .github/restart-modes.patch
           time scripts/build.sh release
           ls .build/strings | wc -l
           ls build/Mactatus.app/Contents/Resources
       - name: 언어를 바꿔 보기
         if: ${{ !cancelled() }}
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           mkdir -p e2e
           defaults write app.mactatus.Mactatus notch.enabled -bool false

@@ -1,0 +1,20 @@
+diff --git a/App/Services/AppLanguage.swift b/App/Services/AppLanguage.swift
+index bd5a305..44862e3 100644
+--- a/App/Services/AppLanguage.swift
++++ b/App/Services/AppLanguage.swift
+@@ -37,7 +37,14 @@ final class AppLanguage {
+     func restart() {
+         let shell = Process()
+         shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+-        shell.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; open \"$2\"", "sh",
++        let trace = #"exec >>/tmp/restart.log 2>&1; trap 'echo "$(date +%T) SIGNAL"' TERM HUP INT; echo "== $(date +%T) sh: $(ps -o pid=,ppid=,pgid= -p $$ | tr -s ' ') app: $(ps -o pid=,ppid=,pgid= -p $1 | tr -s ' ')"; "#
++        let wait = #"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; "#
++        let scripts = [
++            "now": #"open "$2"; echo "$(date +%T) open $? running: $(pgrep -x Mactatus | tr '\n' ' ')""#,
++            "retry": #"for i in 1 2 3 4 5 6 7 8 9 10; do open "$2"; echo "$(date +%T) open#$i $?"; sleep 1; pgrep -x Mactatus && break; done"#,
++        ]
++        let mode = UserDefaults.standard.string(forKey: "restart.mode") ?? "now"
++        shell.arguments = ["-c", trace + wait + scripts[mode]!, "sh",
+                            String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+         do { try shell.run() } catch { return }
+         NSApp.terminate(nil)
