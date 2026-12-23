@@ -200,6 +200,7 @@
 - 번역 파일(`.xcstrings`)은 `xcrun xcstringstool compile`이 언어별 폴더(`ko.lproj` 등)로 바꾼다. 한 번에 파일 하나만 받는다
 - `CFBundleDevelopmentRegion`이 `en`이면 네 언어가 아닐 때(번체 중국어 포함) 영어로 나온다. 한국어로 볼 때도 번역 파일에 없는 문구는 영어로 나오므로 한국어 값도 모두 적는다
 - 컴파일러에 `-emit-localized-strings -emit-localized-strings-path <폴더>`를 주면 번역 대상 문구를 소스 파일마다 하나씩 뽑아 준다 → 번역 파일과 견주어 빠진 것을 찾는다. `String(localized: 조건 ? "가" : "나")`와 보통 `String` 글자는 뽑지 않고 번역도 되지 않는다
+- 이 옵션은 Xcode의 컴파일러에만 있다. swift.org에서 받은 Swift(6.4.4)에는 없어서 그대로 주면 빌드가 실패한다 → `scripts/build.sh`가 먼저 확인하고, 없으면 옵션과 번역 검사 없이 빌드한다
 - macOS는 앱이 켜질 때 한 번 언어를 정한다. 앱 자신의 `AppleLanguages`를 바꾸면(시스템 설정의 앱별 언어와 같은 값) 다시 켜야 바뀐다
 
 ---

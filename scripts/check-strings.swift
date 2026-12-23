@@ -23,7 +23,7 @@ func stopIfAnyProblem() {
     exit(1)
 }
 
-/// 확인할 자료를 읽을 수 없을 때(Xcode가 바뀌면 그럴 수 있다). 번역이 틀린 것은 아니므로 자동 검사에서만 멈춘다
+/// 확인할 자료가 모자라거나 읽을 수 없을 때(Xcode가 바뀌면 그럴 수 있다). 번역이 틀린 것은 아니므로 자동 검사에서만 멈춘다
 func giveUp(_ reason: String) -> Never {
     print("번역을 확인하지 못했어요. \(reason)")
     exit(ProcessInfo.processInfo.environment["CI"] == nil ? 0 : 1)
@@ -168,8 +168,7 @@ for (name, paths) in Dictionary(grouping: sources, by: { ($0 as NSString).lastPa
 var used: [String: String] = [:]
 for path in sources.sorted() {
     guard let data = try? Data(contentsOf: extracted(from: path)) else {
-        problems.append("\(path): 컴파일러가 뽑은 글자가 없어요. .build 폴더를 지우고 다시 빌드해 주세요.")
-        continue
+        giveUp("\(path)에서 컴파일러가 뽑은 글자가 없어요. .build 폴더를 지우고 다시 빌드하면 확인할 수 있어요.")
     }
     let entries: [ExtractedStrings.Entry]
     do {

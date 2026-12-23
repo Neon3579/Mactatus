@@ -15,8 +15,13 @@ OPTIONS=(-c "$CONFIG")
 # debug는 swift build·swift test와 설정이 다르면 번갈아 쓸 때마다 처음부터 다시 빌드해서 확인하지 않는다
 STRINGS=$PWD/.build/strings
 if [[ "$CONFIG" == release ]]; then
-  mkdir -p "$STRINGS"
-  OPTIONS+=(-Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc "$STRINGS")
+  # Xcode의 컴파일러에만 있는 옵션이라(swift.org에서 받은 것에는 없음) 쓸 수 있는지 먼저 본다
+  if swiftc -emit-localized-strings -version &>/dev/null; then
+    mkdir -p "$STRINGS"
+    OPTIONS+=(-Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc "$STRINGS")
+  else
+    rm -rf "$STRINGS"
+  fi
 fi
 swift build "${OPTIONS[@]}" --product Mactatus
 BIN_DIR=$(swift build "${OPTIONS[@]}" --show-bin-path)
