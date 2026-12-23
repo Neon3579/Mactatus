@@ -136,6 +136,7 @@ struct ExtractedStrings: Decodable {
         let key: String
         /// 열쇠를 따로 둔 문구(defaultValue)의 한국어
         let value: String?
+        /// 저장 프로퍼티의 처음 값(let title = String(localized: …))에는 없다
         let location: Location?
         var korean: String { value ?? key }
     }
@@ -245,8 +246,8 @@ func check(table: String, expected: [String: String]) throws {
                 if texts != [korean] { problems.append("\(path): 한국어가 소스와 달라요: \"\(key)\"(\(texts[0]))") }
             } else if texts.contains(where: hasKorean) {
                 problems.append("\(path): \(language) 번역에 한국어가 남아 있어요: \"\(key)\"")
-            } else if texts.contains(where: { placeholders($0) != placeholders(korean) }) {
-                problems.append("\(path): \(language) 번역은 값이 들어갈 자리가 달라요: \"\(key)\"(\(texts[0]))")
+            } else if let wrong = texts.first(where: { placeholders($0) != placeholders(korean) }) {
+                problems.append("\(path): \(language) 번역은 값이 들어갈 자리가 달라요: \"\(key)\"(\(wrong))")
             }
         }
     }

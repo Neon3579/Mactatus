@@ -194,6 +194,16 @@
 
 ---
 
+## 12. 화면 언어와 번역 도구 — 가능 (2026-12-23, GitHub의 macOS 26.7.3 · Xcode 26.6 · Swift 6.3.3)
+
+- 라이브러리 타깃의 `String(localized:)`와 SwiftUI 글자도 앱 묶음(`Bundle.main`)에서 번역을 찾는다 → 번역 파일은 앱에 하나만 둔다. `swift test`에는 앱 묶음이 없어 열쇠인 한국어가 그대로 나온다
+- 번역 파일(`.xcstrings`)은 `xcrun xcstringstool compile`이 언어별 폴더(`ko.lproj` 등)로 바꾼다. 한 번에 파일 하나만 받는다
+- `CFBundleDevelopmentRegion`이 `en`이면 네 언어가 아닐 때(번체 중국어 포함) 영어로 나온다. 한국어로 볼 때도 번역 파일에 없는 문구는 영어로 나오므로 한국어 값도 모두 적는다
+- 컴파일러에 `-emit-localized-strings -emit-localized-strings-path <폴더>`를 주면 번역 대상 문구를 소스 파일마다 하나씩 뽑아 준다 → 번역 파일과 견주어 빠진 것을 찾는다. `String(localized: 조건 ? "가" : "나")`와 보통 `String` 글자는 뽑지 않고 번역도 되지 않는다
+- macOS는 앱이 켜질 때 한 번 언어를 정한다. 앱 자신의 `AppleLanguages`를 바꾸면(시스템 설정의 앱별 언어와 같은 값) 다시 켜야 바뀐다
+
+---
+
 ## 계획에 반영할 것
 
 1. **AI 사용량:** Claude는 토큰 만료 시 PTY `/usage`로 갱신·읽기. Codex는 `wham/usage` 우선, 창 구성은 요금제대로. **Gemini는 Antigravity로 대체할지 결정 필요**
