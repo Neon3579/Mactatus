@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 
 use super::format::parse_date;
-use super::{ProviderId, UsageIssue, UsageSnapshot, UsageWindow};
+use super::{ProviderId, TitlePart, UsageIssue, UsageSnapshot, UsageWindow};
 use crate::json::Json;
+use crate::msg;
 
 /// `loadCodeAssist` 응답에서 개인 무료 등급 지원 종료 여부.
 pub fn is_unsupported(load_code_assist: &Json) -> bool {
@@ -18,9 +19,9 @@ pub fn is_unsupported(load_code_assist: &Json) -> bool {
 
 /// Gemini CLI `retrieveUserQuota`: 모델마다 가장 적게 남은 버킷을 쓴다.
 pub fn from_quota(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnapshot, UsageIssue> {
-    let root = Json::parse_object(data).ok_or_else(|| UsageIssue::failed("Gemini 응답을 읽지 못했어요."))?;
+    let root = Json::parse_object(data).ok_or_else(|| UsageIssue::failed(msg!("Gemini 응답을 읽지 못했어요.")))?;
     if root["buckets"].as_array().is_none() {
-        return Err(UsageIssue::failed("Gemini 응답을 읽지 못했어요."));
+        return Err(UsageIssue::failed(msg!("Gemini 응답을 읽지 못했어요.")));
     }
     let mut lowest: BTreeMap<&str, (f64, Option<i64>)> = BTreeMap::new();
     for bucket in root["buckets"].objects() {
@@ -32,7 +33,7 @@ pub fn from_quota(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnap
     let windows: Vec<UsageWindow> =
         lowest.into_iter().map(|(model, (fraction, reset))| UsageWindow::new(model, model, (1.0 - fraction) * 100.0, reset)).collect();
     if windows.is_empty() {
-        return Err(UsageIssue::failed("Gemini 응답에 한도 정보가 없어요."));
+        return Err(UsageIssue::failed(msg!("Gemini 응답에 한도 정보가 없어요.")));
     }
     Ok(UsageSnapshot {
         provider: ProviderId::Gemini,
@@ -46,7 +47,7 @@ pub fn from_quota(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnap
 
 /// Antigravity `RetrieveUserQuotaSummary`: 모델 그룹 × (5시간, 주간).
 pub fn from_antigravity_summary(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnapshot, UsageIssue> {
-    let unreadable = || UsageIssue::failed("Antigravity 응답을 읽지 못했어요.");
+    let unreadable = || UsageIssue::failed(msg!("Antigravity 응답을 읽지 못했어요."));
     let root = Json::parse_object(data).ok_or_else(unreadable)?;
     let body = if root["response"].is_object() { &root["response"] } else { &root };
     if body["groups"].as_array().is_none() {
@@ -54,7 +55,7 @@ pub fn from_antigravity_summary(data: &[u8], plan: Option<&str>, now: i64) -> Re
     }
     let mut windows = Vec::new();
     for group in body["groups"].objects() {
-        let name = group["displayName"].str().unwrap_or("모델");
+        let name = group["displayName"].str().unwrap_or_default();
         let lower = name.to_lowercase();
         // "Gemini 4 Argon"은 이름에 Gemini가 들어 있지만 따로 세는 한도라 먼저 가른다
         let short_name = if lower.contains("argon") {
@@ -66,6 +67,7 @@ pub fn from_antigravity_summary(data: &[u8], plan: Option<&str>, now: i64) -> Re
         } else {
             name
         };
+        let model = if short_name.is_empty() { TitlePart::Model } else { TitlePart::Name(short_name.to_owned()) };
         for bucket in group["buckets"].objects() {
             if bucket["disabled"].bool() == Some(true) {
                 continue;
@@ -74,18 +76,19 @@ pub fn from_antigravity_summary(data: &[u8], plan: Option<&str>, now: i64) -> Re
             let remaining = bucket["remainingFraction"].f64().or_else(|| bucket.path(&["remaining", "remainingFraction"]).f64());
             // proto3 JSON은 0인 값을 빼고 보낸다: 리셋 시각은 있는데 남은 비율이 없으면 다 쓴 것(0)
             let Some(fraction) = remaining.or(reset.map(|_| 0.0)) else { continue };
-            let window = match bucket["window"].str() {
-                Some("5h") => "5시간",
-                Some("weekly") => "주간",
-                Some(other) => other,
-                None => bucket["displayName"].str().unwrap_or("한도"),
+            let window = bucket["window"].str().or_else(|| bucket["displayName"].str());
+            let length = match window {
+                Some("5h") => TitlePart::Hours(5),
+                Some("weekly") => TitlePart::Weekly,
+                Some(other) => TitlePart::Name(other.to_owned()),
+                None => TitlePart::Limit,
             };
-            let id = bucket["bucketId"].str().map_or_else(|| format!("{short_name}.{window}"), str::to_owned);
-            windows.push(UsageWindow::new(id, format!("{short_name} · {window}"), (1.0 - fraction) * 100.0, reset));
+            let id = bucket["bucketId"].str().map_or_else(|| format!("{short_name}.{}", window.unwrap_or("limit")), str::to_owned);
+            windows.push(UsageWindow::new(id, [model.clone(), length], (1.0 - fraction) * 100.0, reset));
         }
     }
     if windows.is_empty() {
-        return Err(UsageIssue::failed("Antigravity 응답에 한도 정보가 없어요."));
+        return Err(UsageIssue::failed(msg!("Antigravity 응답에 한도 정보가 없어요.")));
     }
     Ok(UsageSnapshot {
         provider: ProviderId::Gemini,
@@ -129,7 +132,7 @@ mod tests {
     fn antigravity_summary() {
         let snapshot = from_antigravity_summary(&fixture("antigravity_summary.json"), Some("Pro"), now()).unwrap();
         assert_eq!(snapshot.source, "Antigravity");
-        let titles: Vec<&str> = snapshot.windows.iter().map(|w| w.title.as_str()).collect();
+        let titles: Vec<String> = snapshot.windows.iter().map(|w| w.title.to_string()).collect();
         assert_eq!(titles, ["Gemini · 주간", "Gemini · 5시간", "Claude·GPT · 주간", "Claude·GPT · 5시간", "Argon · 주간"]);
         assert_eq!(snapshot.windows[1].used_percent, 25.0);
         assert_eq!(snapshot.most_constrained().map(|w| w.id.as_str()), Some("gemini-5h"));
@@ -160,7 +163,7 @@ mod tests {
     #[test]
     fn cli_quota_uses_lowest_bucket_per_model() {
         let snapshot = from_quota(&fixture("gemini_quota.json"), None, now()).unwrap();
-        assert_eq!(snapshot.windows.iter().map(|w| w.title.as_str()).collect::<Vec<_>>(), ["gemini-2.5-flash", "gemini-2.5-pro"]);
+        assert_eq!(snapshot.windows.iter().map(|w| w.title.to_string()).collect::<Vec<_>>(), ["gemini-2.5-flash", "gemini-2.5-pro"]);
         assert!((snapshot.windows[1].used_percent - 40.0).abs() < 0.001);
         assert!(from_quota(br#"{"buckets": []}"#, None, now()).is_err());
         assert!(from_quota(br#"{}"#, None, now()).is_err());

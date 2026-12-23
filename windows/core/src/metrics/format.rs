@@ -69,17 +69,6 @@ pub fn percent(fraction: f64) -> String {
     format!("{}%", round_away(fraction * 100.0))
 }
 
-/// 분 → "2시간 54분", "45분".
-pub fn duration(minutes: u32) -> String {
-    let hours = minutes / 60;
-    let rest = minutes % 60;
-    match (hours, rest) {
-        (0, _) => format!("{rest}분"),
-        (_, 0) => format!("{hours}시간"),
-        _ => format!("{hours}시간 {rest}분"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,8 +89,5 @@ mod tests {
         assert_eq!(bit_rate(15_000.0), "120 Kbps");
         assert_eq!(bit_rate(125_000_000.0), "1.0 Gbps");
         assert_eq!(percent(0.365), "37%");
-        assert_eq!(duration(174), "2시간 54분");
-        assert_eq!(duration(45), "45분");
-        assert_eq!(duration(120), "2시간");
     }
 }

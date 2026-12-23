@@ -7,6 +7,7 @@
 pub mod command;
 pub mod fmt;
 pub mod hotkey;
+pub mod i18n;
 pub mod island;
 pub mod json;
 pub mod log;

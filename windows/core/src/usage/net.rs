@@ -1,5 +1,8 @@
 //! 네트워크 오류를 화면 문구로 바꾸는 규칙(앱이 WinHTTP 오류 번호를 [`NetError`]로 나눠 넘긴다).
 
+use crate::i18n::Message;
+use crate::msg;
+
 /// 요청이 실패한 이유.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetError {
@@ -22,14 +25,14 @@ pub fn is_transient(error: NetError) -> bool {
 }
 
 /// 화면에 보여줄 문구. `online`은 이 PC가 네트워크에 연결돼 있는지.
-pub fn friendly_message(error: NetError, host: &str, online: bool) -> String {
+pub fn friendly_message(error: NetError, host: &str, online: bool) -> Message {
     match error {
-        NetError::Timeout => format!("{host} 응답이 늦어요(시간 초과)."),
-        NetError::NameResolution | NetError::Connection if !online => "인터넷에 연결돼 있지 않아요.".into(),
-        NetError::NameResolution => format!("{host} 주소를 찾지 못했어요."),
-        NetError::ResponseEnded => "연결이 중간에 끊겼어요.".into(),
-        NetError::Secure => format!("{host}와 보안 연결을 맺지 못했어요."),
-        NetError::Connection | NetError::Other => format!("{host}에 연결하지 못했어요."),
+        NetError::Timeout => msg!("{host} 응답이 늦어요(시간 초과).", host),
+        NetError::NameResolution | NetError::Connection if !online => msg!("인터넷에 연결돼 있지 않아요."),
+        NetError::NameResolution => msg!("{host} 주소를 찾지 못했어요.", host),
+        NetError::ResponseEnded => msg!("연결이 중간에 끊겼어요."),
+        NetError::Secure => msg!("{host}와 보안 연결을 맺지 못했어요.", host),
+        NetError::Connection | NetError::Other => msg!("{host}에 연결하지 못했어요.", host),
     }
 }
 
@@ -125,10 +128,11 @@ mod tests {
 
     #[test]
     fn friendly_messages() {
-        assert_eq!(friendly_message(NetError::Timeout, "api.anthropic.com", true), "api.anthropic.com 응답이 늦어요(시간 초과).");
-        assert_eq!(friendly_message(NetError::NameResolution, "x", false), "인터넷에 연결돼 있지 않아요.");
-        assert_eq!(friendly_message(NetError::NameResolution, "x", true), "x 주소를 찾지 못했어요.");
-        assert_eq!(friendly_message(NetError::Secure, "x", false), "x와 보안 연결을 맺지 못했어요.");
+        let message = |error, host, online| friendly_message(error, host, online).to_string();
+        assert_eq!(message(NetError::Timeout, "api.anthropic.com", true), "api.anthropic.com 응답이 늦어요(시간 초과).");
+        assert_eq!(message(NetError::NameResolution, "x", false), "인터넷에 연결돼 있지 않아요.");
+        assert_eq!(message(NetError::NameResolution, "x", true), "x 주소를 찾지 못했어요.");
+        assert_eq!(message(NetError::Secure, "x", false), "x와 보안 연결을 맺지 못했어요.");
     }
 
     #[test]

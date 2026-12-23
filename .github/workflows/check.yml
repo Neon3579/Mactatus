@@ -58,13 +58,18 @@ jobs:
         shell: cmd
         run: call build.cmd
 
-      - name: 화면 그려 보기(--snapshot)
+      - name: 네 언어로 화면 그려 보기(--snapshot)
         run: |
-          $app = Start-Process build\Mactatus\Mactatus.exe -ArgumentList '--snapshot', 'snapshots' -PassThru
-          $null = $app.Handle
-          if (-not $app.WaitForExit(120000)) { $app.Kill(); throw '스냅숏이 2분 안에 끝나지 않았어요.' }
-          if ($app.ExitCode -ne 0) { throw "스냅숏을 만들지 못했어요(종료 코드 $($app.ExitCode))." }
-          Get-Content snapshots\summary.txt
+          $apps = foreach ($language in 'ko', 'en', 'ja', 'zh-Hans') {
+            $app = Start-Process build\Mactatus\Mactatus.exe -ArgumentList '--snapshot', "snapshots\$language", '--lang', $language -PassThru
+            $null = $app.Handle
+            $app
+          }
+          foreach ($app in $apps) {
+            if (-not $app.WaitForExit(120000)) { $app.Kill(); throw '스냅숏이 2분 안에 끝나지 않았어요.' }
+            if ($app.ExitCode -ne 0) { throw "스냅숏을 만들지 못했어요(종료 코드 $($app.ExitCode))." }
+          }
+          Get-Content snapshots\ko\summary.txt
 
       - name: 켜고 끄기
         run: |

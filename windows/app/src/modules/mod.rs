@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use mactatus_core::island::tray::TrayItem;
 use mactatus_core::settings::Settings;
+use mactatus_core::t;
 use mactatus_core::uuid::Uuid;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Power::POWERBROADCAST_SETTING;
@@ -257,31 +258,29 @@ impl Modules {
     }
 
     /// 목록 항목의 오른쪽 클릭 메뉴(번호, 이름). 이름이 비어 있으면 구분선.
-    pub fn menu_items(&self, target: Target) -> Vec<(u32, String)> {
+    pub fn menu_items(&self, target: Target) -> Vec<(u32, &'static str)> {
         let Target::Item(tab, index) = target else { return Vec::new() };
-        let items: &[(u32, &str)] = match tab {
+        match tab {
             Tab::Downloads if self.downloads.as_ref().and_then(|module| module.path(index)).is_some() => {
-                &[(0, "열기"), (1, "폴더에서 보기"), (2, "복사"), (99, ""), (RECYCLE_DOWNLOAD, "휴지통으로 보내기")]
+                vec![(0, t!("열기")), (1, t!("폴더에서 보기")), (2, t!("복사")), (99, ""), (RECYCLE_DOWNLOAD, t!("휴지통으로 보내기"))]
             }
             Tab::Screenshots if self.screenshots.as_ref().and_then(|module| module.path(index)).is_some() => {
-                &[(0, "열기"), (1, "복사"), (2, "편집"), (3, "폴더에서 보기"), (99, ""), (RECYCLE_SCREENSHOT, "휴지통으로 보내기")]
+                vec![(0, t!("열기")), (1, t!("복사")), (2, t!("편집")), (3, t!("폴더에서 보기")), (99, ""), (RECYCLE_SCREENSHOT, t!("휴지통으로 보내기"))]
             }
             Tab::FileTray if self.tray.as_ref().and_then(|module| module.item(index)).is_some() => {
-                &[(0, "열기"), (1, "폴더에서 보기"), (2, "복사"), (99, ""), (3, "트레이에서 빼기")]
+                vec![(0, t!("열기")), (1, t!("폴더에서 보기")), (2, t!("복사")), (99, ""), (3, t!("트레이에서 빼기"))]
             }
             Tab::Clipboard => {
                 let Some(item) = self.clipboard.as_ref().and_then(|module| module.items.get(usize::from(index))) else { return Vec::new() };
-                let pin = if item.is_pinned { "고정 해제" } else { "고정" };
-                let mut menu = vec![(0, "복사".into()), (1, pin.into())];
+                let mut menu = vec![(0, t!("복사")), (1, if item.is_pinned { t!("고정 해제") } else { t!("고정") })];
                 if item.image_hash.as_deref().and_then(|hash| self.screenshots.as_ref()?.original(hash, item.date)).is_some() {
-                    menu.push((3, "원본 폴더에서 보기".into()));
+                    menu.push((3, t!("원본 폴더에서 보기")));
                 }
-                menu.extend([(99, String::new()), (2, "기록에서 지우기".into())]);
-                return menu;
+                menu.extend([(99, ""), (2, t!("기록에서 지우기"))]);
+                menu
             }
-            _ => return Vec::new(),
-        };
-        items.iter().map(|(id, label)| (*id, (*label).to_owned())).collect()
+            _ => Vec::new(),
+        }
     }
 
     /// 목록 항목 메뉴에서 "휴지통으로 보내기"를 골랐으면 그 파일. Windows가 확인 창을 띄울 수 있어서
@@ -795,6 +794,6 @@ fn only_the_trash_item_is_recycled() {
             }
         }
     }
-    let trash = || "휴지통으로 보내기".to_owned();
-    assert_eq!(recycled, [(Tab::Downloads, trash()), (Tab::Screenshots, trash())]);
+    let trash = "휴지통으로 보내기";
+    assert_eq!(recycled, [(Tab::Downloads, trash), (Tab::Screenshots, trash)]);
 }

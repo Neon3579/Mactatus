@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::cmp::Reverse;
 
 use super::clipboard::{ClipboardItem, ClipboardKind};
+use crate::t;
 
 pub struct Screenshot<'a> {
     pub name: &'a str,
@@ -93,7 +94,7 @@ pub fn rows<'a>(
         });
     }
 
-    let all_shots = "스크린샷".contains(&query);
+    let all_shots = t!("스크린샷" @ "종류").to_lowercase().contains(&query);
     for (index, shot) in screenshots.into_iter().enumerate() {
         if !all_shots && !shot.name.to_lowercase().contains(&query) {
             continue;

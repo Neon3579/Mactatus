@@ -9,6 +9,7 @@ mod gfx;
 mod http;
 mod image;
 mod island;
+mod language;
 mod menu_theme;
 mod metrics;
 mod modules;
@@ -24,6 +25,8 @@ mod usage;
 mod win;
 mod zones;
 
+use mactatus_core::i18n::Lang;
+
 fn main() {
     mactatus_core::log::set_sink(win::debug_log);
     std::panic::set_hook(Box::new(|info| {
@@ -38,7 +41,13 @@ fn main() {
             mactatus_core::log::error("app", "--snapshot 다음에 저장할 폴더를 적어 주세요.");
             std::process::exit(2);
         };
-        std::process::exit(if snapshot::run(std::path::Path::new(folder)) { 0 } else { 1 });
+        // `--lang en`처럼 적으면 설정과 상관없이 그 언어로 그린다
+        let lang = args.iter().position(|arg| arg == "--lang").map(|index| args.get(index + 1).and_then(|key| Lang::from_key(key)));
+        if lang == Some(None) {
+            mactatus_core::log::error("app", "--lang 다음에 ko, en, ja, zh-Hans 가운데 하나를 적어 주세요.");
+            std::process::exit(2);
+        }
+        std::process::exit(if snapshot::run(std::path::Path::new(folder), lang.flatten()) { 0 } else { 1 });
     }
     app::run(&args);
 }

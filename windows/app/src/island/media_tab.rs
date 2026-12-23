@@ -1,6 +1,7 @@
 //! 음악 탭: 앨범아트 · 제목 · 아티스트 — 앨범 · 앱 이름 · 재생 위치(누르면 그 자리로) · 이전/재생·일시 정지/다음.
 
 use mactatus_core::island::media::format_time;
+use mactatus_core::t;
 
 use crate::gfx::{Align, Font, Rect};
 
@@ -19,7 +20,7 @@ const HEIGHT: f32 = 132.0;
 pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 {
     let Some(media) = data.modules.media.as_ref() else { return 0.0 };
     let Some(playing) = &media.playing else {
-        return ui.empty_state(GLYPH, "재생 중인 음악이 없어요", "Spotify·브라우저·미디어 플레이어 등에서 재생하면 여기에 나와요.", x, y, width);
+        return ui.empty_state(GLYPH, t!("재생 중인 음악이 없어요"), t!("Spotify·브라우저·미디어 플레이어 등에서 재생하면 여기에 나와요."), x, y, width);
     };
     let palette = *ui.palette;
     let art = Rect::new(x, y + 4.0, ART, ART);
@@ -48,7 +49,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
         let fraction = if duration > 0 { elapsed as f64 / duration as f64 } else { 0.0 };
         ui.fraction_bar(bar, fraction, palette.text);
         if playing.can_seek {
-            ui.hit(Rect::new(left, y + 64.0, column, 20.0), Target::Timeline, "재생 위치", false);
+            ui.hit(Rect::new(left, y + 64.0, column, 20.0), Target::Timeline, t!("재생 위치"), false);
         }
         let small = Font::text(11.0);
         let elapsed_text = format_time(elapsed);
@@ -59,9 +60,9 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
 
     // 이전 · 재생/일시 정지 · 다음
     let buttons = [
-        (0u8, GLYPH_PREVIOUS, "이전 곡", playing.can_previous, 16.0),
-        (1, if playing.is_playing { GLYPH_PAUSE } else { GLYPH_PLAY }, if playing.is_playing { "일시 정지" } else { "재생" }, playing.can_play_pause, 20.0),
-        (2, GLYPH_NEXT, "다음 곡", playing.can_next, 16.0),
+        (0u8, GLYPH_PREVIOUS, t!("이전 곡"), playing.can_previous, 16.0),
+        (1, if playing.is_playing { GLYPH_PAUSE } else { GLYPH_PLAY }, if playing.is_playing { t!("일시 정지") } else { t!("재생") }, playing.can_play_pause, 20.0),
+        (2, GLYPH_NEXT, t!("다음 곡"), playing.can_next, 16.0),
     ];
     let button_width = 48.0;
     let start = left + column / 2.0 - button_width * 1.5;

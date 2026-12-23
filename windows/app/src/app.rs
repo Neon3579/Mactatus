@@ -14,7 +14,7 @@ use mactatus_core::settings_ui::{self, Environment, Item, Page, RowId};
 use mactatus_core::usage::alerts::{UsageAlertPlanner, service_name};
 use mactatus_core::usage::store::UsageStore;
 use mactatus_core::usage::{ProviderId, UsageResult, UsageSnapshot};
-use mactatus_core::{log, time};
+use mactatus_core::{log, t, time};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -45,7 +45,7 @@ use crate::theme::{self, Look};
 use crate::tray::{TrayEvent, TrayIcon};
 use crate::tray_icons::IconPainter;
 use crate::usage::Fetchers;
-use crate::win::own;
+use crate::win::{own, wide};
 
 /// 메시지 창 제목. 두 번째로 실행된 Mactatus가 이 이름으로 찾는다(옛 버전도 같은 이름을 쓴다).
 const WINDOW_TITLE: PCWSTR = w!("Mactatus.MessageWindow");
@@ -411,7 +411,7 @@ unsafe extern "system" fn settings_wndproc(hwnd: HWND, message: u32, wparam: WPA
             }
         }
         Some(Modal::Confirm(row)) => {
-            let question = crate::win::wide("클립보드 기록을 모두 지울까요? 고정한 항목도 지워지고 되돌릴 수 없어요.");
+            let question = wide(t!("클립보드 기록을 모두 지울까요? 고정한 항목도 지워지고 되돌릴 수 없어요."));
             let answer = unsafe { MessageBoxW(hwnd, PCWSTR(question.as_ptr()), w!("Mactatus"), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) };
             if answer == IDOK && row == RowId::ClearClipboard {
                 with_app(App::clear_clipboard);
@@ -427,7 +427,7 @@ fn choice_menu(hwnd: HWND, x: i32, y: i32, options: &[String], selected: usize) 
     unsafe {
         let menu = CreatePopupMenu().ok()?;
         for (index, option) in options.iter().enumerate() {
-            let label = crate::win::wide(option);
+            let label = wide(option);
             let flags = if index == selected { MF_STRING | MF_CHECKED } else { MF_STRING };
             let _ = AppendMenuW(menu, flags, index + 1, PCWSTR(label.as_ptr()));
         }
@@ -455,26 +455,25 @@ fn settings_source(settings: &Settings, autostart_failed: bool, hotkey_failed: b
 
 /// 오른쪽 클릭 메뉴(알림 영역 아이콘과 아일랜드가 같이 쓴다). 고른 항목 번호를 돌려준다.
 /// `items`가 있으면(아일랜드 목록 항목) 그 항목의 메뉴만 띄우고, 번호는 [`MENU_ITEM_BASE`]부터 붙인다.
-fn show_menu(hwnd: HWND, x: i32, y: i32, island: bool, items: &[(u32, String)]) -> Option<usize> {
+fn show_menu(hwnd: HWND, x: i32, y: i32, island: bool, items: &[(u32, &str)]) -> Option<usize> {
     unsafe {
         let menu = CreatePopupMenu().ok()?;
-        if !items.is_empty() {
-            for (id, label) in items {
-                if label.is_empty() {
-                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                } else {
-                    let label = crate::win::wide(label);
-                    let _ = AppendMenuW(menu, MF_STRING, MENU_ITEM_BASE + *id as usize, PCWSTR(label.as_ptr()));
-                }
-            }
-        } else if island {
-            let _ = AppendMenuW(menu, MF_STRING, MENU_ISLAND, w!("다이나믹 아일랜드 펼치기"));
+        // 이름이 비어 있으면 구분선
+        let add = |id: usize, label: &str| {
+            let text = wide(label);
+            let _ = if label.is_empty() { AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null()) } else { AppendMenuW(menu, MF_STRING, id, PCWSTR(text.as_ptr())) };
+        };
+        for (id, label) in items {
+            add(MENU_ITEM_BASE + *id as usize, label);
         }
         if items.is_empty() {
-            let _ = AppendMenuW(menu, MF_STRING, MENU_REFRESH, w!("지금 새로 고침"));
-            let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, w!("설정…"));
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Mactatus 종료"));
+            if island {
+                add(MENU_ISLAND, t!("다이나믹 아일랜드 펼치기"));
+            }
+            add(MENU_REFRESH, t!("지금 새로 고침"));
+            add(MENU_SETTINGS, t!("설정…"));
+            add(0, "");
+            add(MENU_QUIT, t!("Mactatus 종료"));
         }
         // 메뉴 밖을 누르면 닫히도록 먼저 앞으로 가져온다(알림 영역 메뉴의 정해진 방식)
         let _ = SetForegroundWindow(hwnd);
@@ -489,6 +488,7 @@ fn show_menu(hwnd: HWND, x: i32, y: i32, island: bool, items: &[(u32, String)]) 
 impl App {
     fn new(hwnd: HWND, gfx: Gfx, force_detail: bool) -> App {
         let settings = SettingsFile::load_default();
+        crate::language::apply(settings.get());
         let (sender, events) = mpsc::channel();
         let poster = Poster { sender, window: hwnd.0 as usize };
         let current = settings.get();
@@ -900,6 +900,11 @@ impl App {
     /// 바뀐 설정을 알림 영역 아이콘·조회·측정·아일랜드·모듈에 반영한다.
     fn apply_settings(&mut self, previous: &Settings) {
         let current = self.settings.get().clone();
+        if crate::language::apply(&current) {
+            // 아이콘의 도구 설명. 아일랜드는 아래에서, 설정 창은 부른 쪽에서 다시 그린다
+            self.update_usage_icon(true);
+            self.update_system_icon(true);
+        }
         // AI 사용량
         if previous.usage_icon_enabled != current.usage_icon_enabled {
             if current.usage_icon_enabled {
@@ -1104,7 +1109,7 @@ impl App {
         let warning = alerts.iter().any(|alert| !alert.id.ends_with(".reset"));
         let (title, body) = match alerts.as_slice() {
             [alert] => (alert.title.clone(), alert.body.clone()),
-            _ => (format!("한도 알림 {}개", alerts.len()), alerts.iter().map(|alert| alert.title.as_str()).collect::<Vec<_>>().join("\n")),
+            _ => (t!("한도 알림 {count}개", count = alerts.len()), alerts.iter().map(|alert| alert.title.as_str()).collect::<Vec<_>>().join("\n")),
         };
         let flash = Flash::usage(warning, title.clone());
         let shown = self.island_call(|island, gfx, data| island.flash(gfx, data, flash)).unwrap_or(false)
@@ -1265,7 +1270,7 @@ fn open_task_manager() {
 /// "AI 사용량" + 서비스마다 가장 많이 쓴 한도(알림 영역 도구 설명은 127자까지). 서비스 이름은 한도 알림과 같은 규칙
 /// (Gemini 할당량은 읽은 곳: "Antigravity Gemini · 주간").
 pub(crate) fn usage_tooltip(usage: &UsageStore, settings: &Settings) -> String {
-    let mut lines = vec!["AI 사용량".to_owned()];
+    let mut lines = vec![t!("AI 사용량").to_owned()];
     for id in usage.visible_providers(|id| settings.is_enabled(id)) {
         let state = usage.state(id);
         if let Some(snapshot) = &state.snapshot
@@ -1273,7 +1278,7 @@ pub(crate) fn usage_tooltip(usage: &UsageStore, settings: &Settings) -> String {
         {
             lines.push(format!("{} {} {}%", service_name(snapshot), window.title, round_away(window.used_percent)));
         } else if state.issue.is_some() {
-            lines.push(format!("{} 확인 필요", id.display_name()));
+            lines.push(t!("{name} 확인 필요", name = id.display_name()));
         }
     }
     truncate_utf16(&lines.join("\n"), 127)
@@ -1286,9 +1291,10 @@ pub(crate) fn system_tooltip(snapshot: Option<&SystemSnapshot>) -> String {
         parts.push(format!("CPU {}", format::percent(cpu.total)));
     }
     if let Some(memory) = snapshot.and_then(|snapshot| snapshot.memory.as_ref()) {
-        parts.push(format!("메모리 {}", format::percent(memory.used_fraction())));
+        parts.push(t!("메모리 {percent}", percent = format::percent(memory.used_fraction())));
     }
-    if parts.is_empty() { "시스템 리소스".to_owned() } else { format!("시스템 리소스\n{}", parts.join(" · ")) }
+    let title = t!("시스템 리소스");
+    if parts.is_empty() { title.to_owned() } else { format!("{title}\n{}", parts.join(" · ")) }
 }
 
 /// UTF-16 글자 수로 자른다(글자 중간에서 자르지 않는다).

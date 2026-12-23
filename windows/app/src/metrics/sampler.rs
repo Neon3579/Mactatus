@@ -9,7 +9,7 @@ use mactatus_core::metrics::cadence::Refresher;
 use mactatus_core::metrics::cpu::{self, CoreTopology, ProcessorId, SystemTimes};
 use mactatus_core::metrics::process::{ProcessCpuTracker, ProcessEntry, SYSTEM_PROCESS_INFORMATION, parse_processes};
 use mactatus_core::metrics::{BatteryReading, CpuReading, DiskReading, MemoryReading, ProcessReading, SystemSnapshot};
-use mactatus_core::time;
+use mactatus_core::{t, time};
 use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetFileVersionInfoSizeW, GetFileVersionInfoW, GetVolumeInformationW, VerQueryValueW};
@@ -52,6 +52,7 @@ pub struct Sampler {
     battery_timer: Refresher,
     volume_timer: Refresher,
     battery_detail: Option<Details>,
+    /// 드라이브에 붙인 이름(없으면 빈 글자)
     volume_label: Option<String>,
 }
 
@@ -189,17 +190,20 @@ impl Sampler {
         let (mut available, mut total) = (0u64, 0u64);
         unsafe { GetDiskFreeSpaceExW(PCWSTR(root_wide.as_ptr()), Some(&mut available), Some(&mut total), None) }.ok()?;
         if self.volume_timer.is_due(self.clock.elapsed()) || self.volume_label.is_none() {
-            let letter = root.trim_end_matches('\\');
             let mut name = [0u16; 261];
             let label = match unsafe { GetVolumeInformationW(PCWSTR(root_wide.as_ptr()), Some(&mut name), None, None, None, None) } {
                 Ok(()) => from_wide(&name),
                 Err(_) => String::new(),
             };
-            // 탐색기처럼 이름이 없으면 "로컬 디스크 (C:)"
-            let label = label.trim();
-            self.volume_label = Some(if label.is_empty() { format!("로컬 디스크 ({letter})") } else { format!("{label} ({letter})") });
+            self.volume_label = Some(label.trim().to_owned());
         }
-        Some(DiskReading { volume_name: self.volume_label.clone().unwrap_or_default(), total, available, read_rate, write_rate })
+        // 탐색기처럼 이름이 없으면 "로컬 디스크 (C:)"
+        let letter = root.trim_end_matches('\\');
+        let volume_name = match self.volume_label.as_deref() {
+            Some(label) if !label.is_empty() => format!("{label} ({letter})"),
+            _ => t!("로컬 디스크 ({letter})", letter),
+        };
+        Some(DiskReading { volume_name, total, available, read_rate, write_rate })
     }
 
     // 배터리

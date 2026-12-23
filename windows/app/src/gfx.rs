@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use mactatus_core::i18n::{Lang, lang};
 use windows::Win32::Foundation::{BOOL, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_POINT_2F, D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW,
@@ -195,8 +196,8 @@ impl Font {
         Font { weight, ..self }
     }
 
-    fn key(&self) -> (Family, u32, Weight) {
-        (self.family, (self.size * 100.0) as u32, self.weight)
+    fn key(&self) -> FontKey {
+        (lang(), self.family, (self.size * 100.0) as u32, self.weight)
     }
 }
 
@@ -217,6 +218,9 @@ impl Align {
     }
 }
 
+/// 글꼴을 찾는 열쇠. 한자 모양과 줄 높이가 화면 언어에 따라 달라서 언어도 넣는다.
+type FontKey = (Lang, Family, u32, Weight);
+
 struct FormatEntry {
     format: IDWriteTextFormat,
     ellipsis: Option<IDWriteInlineObject>,
@@ -227,8 +231,8 @@ pub struct Gfx {
     pub d2d: ID2D1Factory,
     pub dwrite: IDWriteFactory,
     families: [HSTRING; 3],
-    formats: RefCell<HashMap<(Family, u32, Weight), FormatEntry>>,
-    line_heights: RefCell<HashMap<(Family, u32, Weight), f32>>,
+    formats: RefCell<HashMap<FontKey, FormatEntry>>,
+    line_heights: RefCell<HashMap<FontKey, f32>>,
     round_cap: ID2D1StrokeStyle,
 }
 
@@ -271,7 +275,7 @@ impl Gfx {
                     DWRITE_FONT_STYLE_NORMAL,
                     DWRITE_FONT_STRETCH_NORMAL,
                     font.size,
-                    &HSTRING::from("ko-KR"),
+                    &HSTRING::from(lang().locale()),
                 )?;
                 format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                 format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
@@ -306,13 +310,19 @@ impl Gfx {
             .unwrap_or((0.0, font.size * 1.3))
     }
 
-    /// 한 줄 높이(한글이 들어간 줄 기준, 글꼴마다 한 번만 잰다).
+    /// 한 줄 높이(화면 언어의 글자가 들어간 줄 기준, 글꼴마다 한 번만 잰다).
     pub fn line_height(&self, font: Font) -> f32 {
         let key = font.key();
         if let Some(height) = self.line_heights.borrow().get(&key) {
             return *height;
         }
-        let height = self.measure("가Ag", font).1.ceil();
+        let sample = match lang() {
+            Lang::Ko => "가Ag",
+            Lang::En => "Ag",
+            Lang::Ja => "あ漢Ag",
+            Lang::Zh => "汉Ag",
+        };
+        let height = self.measure(sample, font).1.ceil();
         self.line_heights.borrow_mut().insert(key, height);
         height
     }

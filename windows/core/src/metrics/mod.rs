@@ -7,6 +7,8 @@ pub mod process;
 
 use std::collections::VecDeque;
 
+use crate::t;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CoreKind {
     Performance,
@@ -51,17 +53,14 @@ impl CoreGroup {
     /// 막대 아래 이름표. 막대는 논리 프로세서마다 하나라 작업 관리자처럼 "코어 8개 · 논리 프로세서 16개"로 쓴다.
     /// `compact`면(자리가 좁음) 논리 프로세서 수를 뺀다.
     pub fn label(&self, compact: bool) -> String {
-        let Some(physical) = self.physical_cores() else { return format!("논리 프로세서 {}개", self.cores.len()) };
-        let name = match self.kind {
-            CoreKind::Efficiency => "효율 코어",
-            CoreKind::Performance => "성능 코어",
-            CoreKind::Unknown => "코어",
+        let logical = t!("논리 프로세서 {count}개", count = self.cores.len());
+        let Some(count) = self.physical_cores() else { return logical };
+        let physical = match self.kind {
+            CoreKind::Efficiency => t!("효율 코어 {count}개", count),
+            CoreKind::Performance => t!("성능 코어 {count}개", count),
+            CoreKind::Unknown => t!("코어 {count}개", count),
         };
-        if compact || physical == self.cores.len() {
-            format!("{name} {physical}개")
-        } else {
-            format!("{name} {physical}개 · 논리 프로세서 {}개", self.cores.len())
-        }
+        if compact || count == self.cores.len() { physical } else { format!("{physical} · {logical}") }
     }
 }
 

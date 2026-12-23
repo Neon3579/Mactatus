@@ -25,7 +25,7 @@ pub struct BluetoothDevice {
 impl BluetoothDevice {
     /// 미니 알림용 짧은 이름: "홍길동의 Galaxy Buds3 Pro" · "Kim's AirPods" → "Galaxy Buds3 Pro" · "AirPods".
     pub fn short_name(&self) -> &str {
-        for marker in ["의 ", "’s ", "'s "] {
+        for marker in ["의 ", "’s ", "'s ", "の", "的"] {
             if let Some(index) = self.name.rfind(marker) {
                 let rest = self.name[index + marker.len()..].trim();
                 if !rest.is_empty() {
@@ -54,10 +54,10 @@ pub fn kind_from(class_of_device: u32, name: &str) -> BluetoothKind {
     if has(&["buds", "airpods", "headphone", "headset"]) {
         return BluetoothKind::Headphones;
     }
-    if has(&["keyboard", "키보드"]) {
+    if has(&["keyboard", "키보드", "キーボード", "键盘"]) {
         return BluetoothKind::Keyboard;
     }
-    if has(&["mouse", "마우스", "trackpad"]) {
+    if has(&["mouse", "마우스", "マウス", "鼠标", "trackpad"]) {
         return BluetoothKind::Mouse;
     }
     if has(&["controller", "gamepad"]) {
@@ -92,6 +92,8 @@ mod tests {
         assert_eq!(device("홍길동의 Galaxy Buds3 Pro").short_name(), "Galaxy Buds3 Pro", "한국어 이름");
         assert_eq!(device("Kim's AirPods").short_name(), "AirPods", "영어 이름");
         assert_eq!(device("Kim’s AirPods Pro").short_name(), "AirPods Pro", "둥근 따옴표");
+        assert_eq!(device("太郎のGalaxy Buds3 Pro").short_name(), "Galaxy Buds3 Pro", "일본어 이름");
+        assert_eq!(device("小明的 AirPods").short_name(), "AirPods", "중국어 이름");
         assert_eq!(device("WH-1000XM5").short_name(), "WH-1000XM5", "그대로");
         assert_eq!(device("홍길동의 ").short_name(), "홍길동의 ", "뒤가 비면 그대로");
         assert_eq!(format_address(0xAABB_CCDD_EEFF), "AA:BB:CC:DD:EE:FF", "주소");
@@ -105,6 +107,8 @@ mod tests {
         assert_eq!(kind_from(0x5A_020C, "Phone"), BluetoothKind::Phone, "전화");
         assert_eq!(kind_from(0, "Galaxy Buds2"), BluetoothKind::Headphones, "이름으로");
         assert_eq!(kind_from(0, "MX Keys 키보드"), BluetoothKind::Keyboard, "한글 이름으로");
+        assert_eq!(kind_from(0, "ワイヤレスマウス"), BluetoothKind::Mouse, "일본어 이름으로");
+        assert_eq!(kind_from(0, "蓝牙键盘"), BluetoothKind::Keyboard, "중국어 이름으로");
         assert_eq!(kind_from(0, "Thing"), BluetoothKind::Other, "모름");
         assert_eq!(valid_battery(Some(0)), None, "0은 모름");
         assert_eq!(valid_battery(Some(101)), None, "범위 밖");

@@ -1,5 +1,7 @@
 //! 알림 탭: 알림 센터에 있는 다른 앱의 Windows 알림(새것부터). 누르면 그 앱을 열고, ✕로 알림 센터에서도 지운다.
 
+use mactatus_core::t;
+
 use crate::gfx::{Align, Font, Rect};
 
 use super::ui::{Target, Ui};
@@ -18,32 +20,35 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     let palette = *ui.palette;
     let mut right = x + width;
     if !module.notices.is_empty() {
-        right = ui.text_button(right, y, Target::Action(Tab::Notifications, 0), GLYPH_CLEAR, "모두 지우기") - 4.0;
+        right = ui.text_button(right, y, Target::Action(Tab::Notifications, 0), GLYPH_CLEAR, t!("모두 지우기")) - 4.0;
     }
-    right = ui.text_button(right, y, Target::Action(Tab::Notifications, 1), GLYPH_SETTINGS, "알림 설정");
-    let count = match (module.notices.is_empty(), module.realtime, module.quiet_mode) {
-        (true, true, _) => Some("실시간 · 배너 숨김 지원".to_owned()),
-        (false, true, _) => Some(format!("{}개 · 실시간", module.notices.len())),
-        (true, false, true) => Some("배너 숨김 모드".to_owned()),
-        (false, false, true) => Some(format!("{}개 · 배너 숨김", module.notices.len())),
+    right = ui.text_button(right, y, Target::Action(Tab::Notifications, 1), GLYPH_SETTINGS, t!("알림 설정"));
+    let count = module.notices.len();
+    let detail = match (count == 0, module.realtime, module.quiet_mode) {
+        (true, true, _) => Some(t!("실시간 · 배너 숨김 지원").to_owned()),
+        (false, true, _) => Some(t!("{count}개 · 실시간", count)),
+        (true, false, true) => Some(t!("배너 숨김 모드").to_owned()),
+        (false, false, true) => Some(t!("{count}개 · 배너 숨김", count)),
         (true, false, false) => None,
-        (false, false, false) => Some(format!("{}개", module.notices.len())),
+        (false, false, false) => Some(t!("{count}개" @ "알림 수", count)),
     };
-    heading(ui, "알림", count.as_deref(), x, y, right - x - 8.0, HEADER_HEIGHT);
+    heading(ui, t!("알림"), detail.as_deref(), x, y, right - x - 8.0, HEADER_HEIGHT);
     let mut cy = y + HEADER_HEIGHT + 8.0;
 
     if module.unavailable {
-        cy += ui.empty_state(GLYPH, "알림을 읽을 수 없어요", "설정 → 개인 정보 및 보안 → 알림에서 앱의 알림 접근을 허용해 주세요.", x, cy, width);
-        ui.standard_button(Rect::new(x + width / 2.0 - 60.0, cy - 12.0, 120.0, 32.0), Target::Action(Tab::Notifications, 2), "설정 열기");
+        cy += ui.empty_state(GLYPH, t!("알림을 읽을 수 없어요"), t!("설정 → 개인 정보 및 보안 → 알림에서 앱의 알림 접근을 허용해 주세요."), x, cy, width);
+        let label = t!("설정 열기");
+        let button = (ui.text_width(label, Font::text(14.0)).ceil() + 24.0).max(120.0);
+        ui.standard_button(Rect::new(x + (width - button) / 2.0, cy - 12.0, button, 32.0), Target::Action(Tab::Notifications, 2), label);
         return cy + 24.0 - y;
     }
     if module.notices.is_empty() {
         let hint = if module.realtime || module.quiet_mode {
-            "Windows 방해 금지나 앱별 배너를 꺼도 알림이 오면 아일랜드에 보여요."
+            t!("Windows 방해 금지나 앱별 배너를 꺼도 알림이 오면 아일랜드에 보여요.")
         } else {
-            "다른 앱의 Windows 알림이 오면 여기에도 보여요."
+            t!("다른 앱의 Windows 알림이 오면 여기에도 보여요.")
         };
-        cy += ui.empty_state(GLYPH, "알림이 없어요", hint, x, cy, width);
+        cy += ui.empty_state(GLYPH, t!("알림이 없어요"), hint, x, cy, width);
         return cy - y;
     }
 
@@ -79,7 +84,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
             ui.set_opacity(opacity * alpha);
             let close = Rect::new(x + width - 30.0, cy + 18.0, 26.0, 26.0);
             if state.hovered {
-                ui.icon_button(close, Target::ItemAction(Tab::Notifications, index, 0), GLYPH_CLOSE, 10.0, "알림 지우기");
+                ui.icon_button(close, Target::ItemAction(Tab::Notifications, index, 0), GLYPH_CLOSE, 10.0, t!("알림 지우기"));
             } else {
                 ui.glyph(GLYPH_CLOSE, close, 10.0, palette.text);
             }

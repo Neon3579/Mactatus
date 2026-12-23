@@ -3,6 +3,7 @@
 
 use mactatus_core::fmt::fixed;
 use mactatus_core::metrics::{BatteryReading, ProcessReading, format};
+use mactatus_core::{t, time};
 
 use crate::gfx::{Align, Font, Rect};
 
@@ -22,7 +23,7 @@ const MAX_PROCESSES: usize = 5;
 pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 {
     let palette = *ui.palette;
     let Some(cpu) = data.snapshot.and_then(|snapshot| snapshot.cpu.as_ref()) else {
-        let height = ui.paragraph("측정하는 중…", x, y + 8.0, width, Font::text(14.0), palette.secondary);
+        let height = ui.paragraph(t!("측정하는 중…"), x, y + 8.0, width, Font::text(14.0), palette.secondary);
         return 8.0 + height + 8.0;
     };
     let snapshot = data.snapshot.expect("CPU 값이 있으면 측정값도 있다");
@@ -33,16 +34,16 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     let mut right_y = y;
     if let Some(memory) = &snapshot.memory {
         right_y += card(ui, right_x, right_y, column, |ui, x, y, w| {
-            let mut cy = y + header(ui, "메모리", None, &format!("{} / {}", format::memory(memory.used()), format::memory(memory.total)), x, y, w);
+            let mut cy = y + header(ui, t!("메모리"), None, &format!("{} / {}", format::memory(memory.used()), format::memory(memory.total)), x, y, w);
             cy += 6.0;
             ui.fraction_bar(Rect::new(x, cy, w, 4.0), memory.used_fraction(), palette.status(memory.used_fraction()));
             cy += 4.0 + 4.0;
-            let mut parts = vec![format!("사용 중 {}", format::percent(memory.used_fraction()))];
+            let mut parts = vec![t!("사용 중 {percent}", percent = format::percent(memory.used_fraction()))];
             if memory.commit_limit > 0 {
-                parts.push(format!("커밋됨 {}", format::memory(memory.committed)));
+                parts.push(t!("커밋됨 {size}", size = format::memory(memory.committed)));
             }
             if memory.cached > 0 {
-                parts.push(format!("캐시됨 {}", format::memory(memory.cached)));
+                parts.push(t!("캐시됨 {size}", size = format::memory(memory.cached)));
             }
             cy + line(ui, &parts.join(" · "), x, cy, w, Font::text(11.0), palette.secondary) - y
         });
@@ -63,9 +64,10 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
                 let title_font = Font::semibold(14.0);
                 let height = ui.line_height(title_font);
                 if ui.is_measuring() { return cy + height + 2.0 - y; }
-                let title = ui.text_width("네트워크", title_font);
-                ui.text("네트워크", Rect::new(x, cy, title + 1.0, height), title_font, palette.text, Align::Start);
-                let mut ax = x + title + 10.0;
+                let title = t!("네트워크");
+                let title_width = ui.text_width(title, title_font);
+                ui.text(title, Rect::new(x, cy, title_width + 1.0, height), title_font, palette.text, Align::Start);
+                let mut ax = x + title_width + 10.0;
                 for (glyph, value) in [(GLYPH_DOWN, format::bit_rate(network.down_rate)), (GLYPH_UP, format::bit_rate(network.up_rate))] {
                     let row = Rect::new(ax, cy + 2.0, 12.0, height);
                     ui.glyph(glyph, row, 12.0, palette.secondary);
@@ -80,17 +82,17 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     }
     if let Some(disk) = &snapshot.disk {
         right_y += card(ui, right_x, right_y, column, |ui, x, y, w| {
-            let mut cy = y + header(ui, "디스크", Some(&disk.volume_name), &format!("{} 남음", format::storage(disk.available)), x, y, w);
+            let mut cy = y + header(ui, t!("디스크"), Some(&disk.volume_name), &t!("{size} 남음", size = format::storage(disk.available)), x, y, w);
             cy += 6.0;
             ui.fraction_bar(Rect::new(x, cy, w, 4.0), disk.used_fraction(), palette.status(disk.used_fraction()));
             cy += 4.0 + 4.0;
-            let detail = format!("읽기 {} · 쓰기 {}", format::rate(disk.read_rate), format::rate(disk.write_rate));
+            let detail = t!("읽기 {read} · 쓰기 {write}", read = format::rate(disk.read_rate), write = format::rate(disk.write_rate));
             cy + line(ui, &detail, x, cy, w, Font::text(11.0), palette.secondary) - y
         });
     }
     if let Some(battery) = &snapshot.battery {
         right_y += card(ui, right_x, right_y, column, |ui, x, y, w| {
-            let mut cy = y + header(ui, "배터리", Some(&battery_state(battery)), &format!("{}%", battery.percent), x, y, w);
+            let mut cy = y + header(ui, t!("배터리"), Some(&battery_state(battery)), &format!("{}%", battery.percent), x, y, w);
             cy += 6.0;
             let low = battery.percent <= 20 && !battery.on_ac;
             ui.fraction_bar(Rect::new(x, cy, w, 4.0), f64::from(battery.percent) / 100.0, if low { palette.critical } else { palette.success });
@@ -102,7 +104,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     let process_limit = usize::try_from(data.settings.process_count).unwrap_or(0).min(MAX_PROCESSES);
     let processes = &snapshot.processes[..process_limit.min(snapshot.processes.len())];
     let cpu_body = |ui: &mut Ui, x: f32, y: f32, w: f32| {
-        let detail = format!("사용자 {} · 시스템 {}", format::percent(cpu.user), format::percent(cpu.system));
+        let detail = t!("사용자 {user} · 시스템 {system}", user = format::percent(cpu.user), system = format::percent(cpu.system));
         let mut cy = y + header(ui, "CPU", Some(&detail), &format::percent(cpu.total), x, y, w);
         cy += 6.0;
         ui.sparkline(Rect::new(x, cy, w, 36.0), &data.history.cpu, palette.status(cpu.total));
@@ -127,7 +129,7 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     }
 
     // 작업 관리자 열기
-    let label = "작업 관리자 열기";
+    let label = t!("작업 관리자 열기");
     let button_height = ui.line_height(Font::text(14.0)) + 11.0;
     let button_width = (ui.text_width(label, Font::text(14.0)) + 24.0).max(72.0);
     let button_y = y + row_height + 10.0;
@@ -193,13 +195,13 @@ fn process_row(ui: &mut Ui, process: &ProcessReading, x: f32, y: f32, width: f32
 /// "충전 중" · "전원 연결됨" · "2시간 54분 남음" · "배터리 사용 중"(+ " · 에너지 절약").
 pub fn battery_state(battery: &BatteryReading) -> String {
     let state = if battery.is_charging {
-        "충전 중".to_owned()
+        t!("충전 중").to_owned()
     } else if battery.on_ac {
-        "전원 연결됨".to_owned()
+        t!("전원 연결됨").to_owned()
     } else if let Some(minutes) = battery.minutes_remaining {
-        format!("{} 남음", format::duration(minutes))
+        t!("{time} 남음", time = time::duration_text(i64::from(minutes)))
     } else {
-        "배터리 사용 중".to_owned()
+        t!("배터리 사용 중").to_owned()
     };
-    if battery.battery_saver { format!("{state} · 에너지 절약") } else { state }
+    if battery.battery_saver { t!("{state} · 에너지 절약", state) } else { state }
 }

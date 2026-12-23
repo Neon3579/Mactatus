@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use mactatus_core::island::clipboard::{self, ClipboardDisk, ClipboardItem, ClipboardKind};
 use mactatus_core::uuid::Uuid;
-use mactatus_core::{log, time};
+use mactatus_core::{log, t, time};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener};
@@ -123,7 +123,7 @@ impl Clipboard {
         let pinned = ClipboardItem { is_pinned: true, ..ClipboardItem::from_text("someone@example.com", now - 3 * 3_600_000) };
         let items = vec![
             ClipboardItem::from_text("cargo build -p mactatus --release", now - 60_000),
-            ClipboardItem::from_files(vec!["C:\\Sample\\회의록.pdf".into(), "C:\\Sample\\사진.jpg".into()], now - 5 * 60_000),
+            ClipboardItem::from_files([t!("회의록.pdf"), t!("사진.jpg")].map(|name| format!("C:\\Sample\\{name}")).into(), now - 5 * 60_000),
             ClipboardItem::from_image("sample.png", "00", now - 40 * 60_000),
             pinned,
         ];

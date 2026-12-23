@@ -6,6 +6,7 @@
 
 use super::UsageIssue;
 use crate::json::Json;
+use crate::msg;
 
 /// 접속할 루프백 주소. `host`는 URL에 그대로 넣는 형태("127.0.0.1", "[::1]").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -211,22 +212,22 @@ fn network_port(bytes: &[u8]) -> Option<u16> {
 /// 어디서 막혔는지 화면에 알린다(토큰 값은 넣지 않는다).
 pub fn diagnose(token_found: bool, port_found: bool, statuses: &[u16]) -> UsageIssue {
     if !token_found {
-        return UsageIssue::failed("Antigravity는 켜져 있지만 접속 정보를 찾지 못했어요. Antigravity 업데이트로 방식이 바뀐 것 같아요.");
+        return UsageIssue::failed(msg!("Antigravity는 켜져 있지만 접속 정보를 찾지 못했어요. Antigravity 업데이트로 방식이 바뀐 것 같아요."));
     }
     if !port_found {
-        return UsageIssue::failed("Antigravity 한도 서버의 포트를 찾지 못했어요.");
+        return UsageIssue::failed(msg!("Antigravity 한도 서버의 포트를 찾지 못했어요."));
     }
     if statuses.contains(&401) || statuses.contains(&403) {
-        return UsageIssue::failed("Antigravity가 한도 요청을 거부했어요(접속 정보가 맞지 않아요).");
+        return UsageIssue::failed(msg!("Antigravity가 한도 요청을 거부했어요(접속 정보가 맞지 않아요)."));
     }
     if statuses.contains(&404) {
-        return UsageIssue::failed("Antigravity가 한도 요청을 알아듣지 못했어요(HTTP 404). 업데이트로 요청 방식이 바뀐 것 같아요.");
+        return UsageIssue::failed(msg!("Antigravity가 한도 요청을 알아듣지 못했어요(HTTP 404). 업데이트로 요청 방식이 바뀐 것 같아요."));
     }
     // 400은 HTTPS 포트에 HTTP로 물었을 때 나오는 답이라 원인으로 보지 않는다
     if let Some(status) = statuses.iter().find(|status| **status != 400) {
-        return UsageIssue::failed(format!("Antigravity에서 한도 정보를 받지 못했어요(HTTP {status})."));
+        return UsageIssue::failed(msg!("Antigravity에서 한도 정보를 받지 못했어요(HTTP {status}).", status));
     }
-    UsageIssue::failed("Antigravity 한도 서버에 연결하지 못했어요.")
+    UsageIssue::failed(msg!("Antigravity 한도 서버에 연결하지 못했어요."))
 }
 
 /// 한도 요청 본문.
@@ -378,11 +379,12 @@ mod tests {
 
     #[test]
     fn diagnosis() {
-        assert!(diagnose(false, false, &[]).message.contains("접속 정보를 찾지 못했어요"), "토큰 없음");
-        assert!(diagnose(true, false, &[]).message.contains("포트"), "포트 없음");
-        assert!(diagnose(true, true, &[400, 401]).message.contains("거부"), "401");
-        assert!(diagnose(true, true, &[400, 404]).message.contains("404"), "404");
-        assert_eq!(diagnose(true, true, &[400, 500]).message, "Antigravity에서 한도 정보를 받지 못했어요(HTTP 500).");
-        assert_eq!(diagnose(true, true, &[400]).message, "Antigravity 한도 서버에 연결하지 못했어요.");
+        let message = |has_token, has_port, statuses: &[u16]| diagnose(has_token, has_port, statuses).message.to_string();
+        assert!(message(false, false, &[]).contains("접속 정보를 찾지 못했어요"), "토큰 없음");
+        assert!(message(true, false, &[]).contains("포트"), "포트 없음");
+        assert!(message(true, true, &[400, 401]).contains("거부"), "401");
+        assert!(message(true, true, &[400, 404]).contains("404"), "404");
+        assert_eq!(message(true, true, &[400, 500]), "Antigravity에서 한도 정보를 받지 못했어요(HTTP 500).");
+        assert_eq!(message(true, true, &[400]), "Antigravity 한도 서버에 연결하지 못했어요.");
     }
 }

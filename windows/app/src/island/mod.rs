@@ -46,7 +46,7 @@ mod window_test;
 use std::time::Instant;
 
 use mactatus_core::island::layout::COMPACT_HEIGHT;
-use mactatus_core::log;
+use mactatus_core::{log, t};
 use windows::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -62,6 +62,7 @@ use windows::core::{PCWSTR, w};
 use crate::gfx::{Gfx, Surface};
 use crate::spring::Spring;
 use crate::theme;
+use crate::win::{set_title, wide};
 use fullscreen::FullScreenWatch;
 use keyboard::composition;
 use motion::Fade;
@@ -200,9 +201,14 @@ pub struct Island {
     commands: Vec<Command>,
 }
 
+fn window_title() -> String {
+    format!("Mactatus {}", t!("다이나믹 아일랜드"))
+}
+
 impl Island {
     /// 창을 만든다(아직 보이지 않음, [`start`](Self::start)로 띄운다). 메시지는 `wndproc`이 받아 [`handle`](Self::handle)에 넘긴다.
     pub fn create(wndproc: WNDPROC, options: Options) -> Option<Island> {
+        let title = wide(window_title());
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None).ok()?;
             let class = WNDCLASSEXW {
@@ -220,7 +226,7 @@ impl Island {
             CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 CLASS_NAME,
-                w!("Mactatus 다이나믹 아일랜드"),
+                PCWSTR(title.as_ptr()),
                 WS_POPUP,
                 0,
                 0,
@@ -308,6 +314,8 @@ impl Island {
 
     /// 설정이 바뀜.
     pub fn set_options(&mut self, gfx: &Gfx, data: &IslandData, options: Options) {
+        // 화면 언어가 바뀌었을 수도 있다
+        set_title(self.hwnd, &window_title());
         self.palette = Palette::current().styled_for(data.settings, self.backdrop_light);
         self.painted_key = None;
         self.blur.reset();

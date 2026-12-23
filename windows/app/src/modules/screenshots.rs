@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use mactatus_core::{fmt, log};
+use mactatus_core::{fmt, log, t};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Storage::FileSystem::FILE_NOTIFY_CHANGE_FILE_NAME;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
@@ -48,11 +48,9 @@ impl Screenshots {
 
     /// 스냅숏용 예시(미리보기 없이 빈 칸).
     pub fn sample(post: Post, now: i64) -> Screenshots {
-        let recent = (0..6).map(|index| FileEntry {
-            path: format!("C:\\Sample\\스크린샷 {index}.png"),
-            name: format!("스크린샷 {index}.png"),
-            size: 0,
-            time: now - index * 37 * 60_000,
+        let recent = (0..6).map(|index| {
+            let name = t!("스크린샷 {index}.png", index);
+            FileEntry { path: format!("C:\\Sample\\{name}"), name, size: 0, time: now - index * 37 * 60_000 }
         }).collect();
         Screenshots { hwnd: HWND::default(), post, folder: None, watch: None, pending: None, recent, checked: Vec::new(), hashes: Default::default() }
     }
@@ -119,7 +117,7 @@ impl Screenshots {
     /// 미리보기를 읽음: 알린다.
     pub fn preview_ready(&self, preview: Option<Image>, signals: &mut Vec<Signal>) {
         let icon = preview.map_or(FlashIcon::Glyph(GLYPH, Tint::Primary), FlashIcon::Image);
-        signals.push(Signal::Flash(Flash { icon, title: "스크린샷 저장됨".into(), detail: None, level: None, tab: Some(Tab::Clipboard), duration_ms: 4_000 }));
+        signals.push(Signal::Flash(Flash { icon, title: t!("스크린샷 저장됨").into(), detail: None, level: None, tab: Some(Tab::Clipboard), duration_ms: 4_000 }));
     }
 
     /// 재실행 후에도 복사 시각과 가까운 로컬 원본만 백그라운드에서 확인한다.

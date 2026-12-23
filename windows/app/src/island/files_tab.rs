@@ -2,6 +2,7 @@
 //! 항목을 누르면 열고, 끌면 파일로 꺼내고, 오른쪽 클릭하면 메뉴(모듈이 채운다).
 
 use mactatus_core::metrics::format;
+use mactatus_core::t;
 
 use crate::gfx::{Align, Font, Rect};
 use crate::modules::icons::Look;
@@ -23,11 +24,11 @@ const ICON: f32 = 28.0;
 pub fn downloads(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 {
     let Some(module) = data.modules.downloads.as_ref() else { return 0.0 };
     let palette = *ui.palette;
-    let right = ui.text_button(x + width, y, Target::Action(Tab::Downloads, 0), GLYPH_FOLDER, "폴더 열기");
-    heading(ui, "다운로드", None, x, y, right - x - 8.0, HEADER_HEIGHT);
+    let right = ui.text_button(x + width, y, Target::Action(Tab::Downloads, 0), GLYPH_FOLDER, t!("폴더 열기"));
+    heading(ui, t!("다운로드"), None, x, y, right - x - 8.0, HEADER_HEIGHT);
     let mut cy = y + HEADER_HEIGHT + 8.0;
     if module.active.is_empty() && module.recent.is_empty() {
-        cy += ui.empty_state(GLYPH_DOWNLOAD, "받는 중인 파일이 없어요", "브라우저에서 파일을 받으면 여기에 보여요.", x, cy, width);
+        cy += ui.empty_state(GLYPH_DOWNLOAD, t!("받는 중인 파일이 없어요"), t!("브라우저에서 파일을 받으면 여기에 보여요."), x, cy, width);
         return cy - y;
     }
 
@@ -40,10 +41,10 @@ pub fn downloads(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> 
         ui.glyph(GLYPH_DOWNLOAD, icon, 14.0, palette.text);
         let left = icon.right() + 10.0;
         let text_width = x + width - left - 4.0;
-        ui.text(item.name.as_deref().unwrap_or("이름을 정하는 중"), Rect::new(left, cy + 5.0, text_width, 18.0), name_font, palette.text, Align::Start);
+        ui.text(item.name.as_deref().unwrap_or(t!("이름을 정하는 중")), Rect::new(left, cy + 5.0, text_width, 18.0), name_font, palette.text, Align::Start);
         let detail = match item.bytes_per_second.filter(|rate| *rate > 0.0) {
-            Some(rate) => format!("받는 중 · {} · {}", format::storage(item.bytes), format::rate(rate)),
-            None => format!("받는 중 · {}", format::storage(item.bytes)),
+            Some(rate) => t!("받는 중 · {size} · {rate}", size = format::storage(item.bytes), rate = format::rate(rate)),
+            None => t!("받는 중 · {size}", size = format::storage(item.bytes)),
         };
         ui.text(&detail, Rect::new(left, cy + 24.0, text_width, 16.0), detail_font, palette.secondary, Align::Start);
         cy += ROW_HEIGHT + 2.0;
@@ -53,7 +54,7 @@ pub fn downloads(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> 
         if !module.active.is_empty() {
             cy += 6.0;
         }
-        ui.text("최근 파일", Rect::new(x, cy, width, 18.0), Font::text(12.0), palette.secondary, Align::Start);
+        ui.text(t!("최근 파일"), Rect::new(x, cy, width, 18.0), Font::text(12.0), palette.secondary, Align::Start);
         cy += 22.0;
         for (index, file) in module.recent.iter().enumerate() {
             let index = index as u16;
@@ -71,7 +72,7 @@ pub fn downloads(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> 
             ui.text(&detail, Rect::new(left, cy + 24.0, text_width, 16.0), detail_font, palette.secondary, Align::Start);
             if state.hovered {
                 let reveal = Rect::new(x + width - 30.0, cy + (ROW_HEIGHT - 28.0) / 2.0, 28.0, 28.0);
-                ui.icon_button(reveal, Target::ItemAction(Tab::Downloads, index, 0), GLYPH_FOLDER, 13.0, "폴더에서 보기");
+                ui.icon_button(reveal, Target::ItemAction(Tab::Downloads, index, 0), GLYPH_FOLDER, 13.0, t!("폴더에서 보기"));
             }
             cy += ROW_HEIGHT + 2.0;
         }
@@ -85,13 +86,13 @@ pub fn tray(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 {
     let palette = *ui.palette;
     let mut right = x + width;
     if !module.items.is_empty() {
-        right = ui.text_button(right, y, Target::Action(Tab::FileTray, 0), GLYPH_DELETE, "모두 비우기");
+        right = ui.text_button(right, y, Target::Action(Tab::FileTray, 0), GLYPH_DELETE, t!("모두 비우기"));
     }
-    let count = (!module.items.is_empty()).then(|| format!("{}개", module.items.len()));
-    heading(ui, "파일 트레이", count.as_deref(), x, y, right - x - 8.0, HEADER_HEIGHT);
+    let count = (!module.items.is_empty()).then(|| t!("{count}개", count = module.items.len()));
+    heading(ui, t!("파일 트레이"), count.as_deref(), x, y, right - x - 8.0, HEADER_HEIGHT);
     let mut cy = y + HEADER_HEIGHT + 8.0;
     if module.items.is_empty() {
-        cy += ui.empty_state(GLYPH_TRAY, "파일을 여기로 끌어 놓으세요", "잠깐 담아 두었다가 끌어서 다른 앱이나 폴더로 꺼낼 수 있어요.", x, cy, width);
+        cy += ui.empty_state(GLYPH_TRAY, t!("파일을 여기로 끌어 놓으세요"), t!("잠깐 담아 두었다가 끌어서 다른 앱이나 폴더로 꺼낼 수 있어요."), x, cy, width);
         return cy - y;
     }
     const TILE: f32 = 88.0;

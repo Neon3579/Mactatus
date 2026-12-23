@@ -1,6 +1,8 @@
 //! 시각은 유닉스 밀리초(UTC, `i64`)로 다룬다. 지역 시간대는 앱이 [`Zone`]으로 알려 준다
 //! (core는 Windows API를 쓰지 않는다). 날짜 계산은 그레고리력 기준.
 
+use crate::t;
+
 pub const SECOND: i64 = 1000;
 pub const MINUTE: i64 = 60 * SECOND;
 pub const HOUR: i64 = 60 * MINUTE;
@@ -47,6 +49,18 @@ pub fn from_local(zone: &dyn Zone, wall_ms: i64) -> i64 {
 pub fn local_day_start(zone: &dyn Zone, utc_ms: i64) -> i64 {
     let wall = to_local(zone, utc_ms);
     from_local(zone, wall - wall.rem_euclid(DAY))
+}
+
+/// 걸리는 시간(분): "2일 4시간", "3시간 12분", "45분". 하루가 넘으면 분은 뺀다.
+pub fn duration_text(minutes: i64) -> String {
+    let (days, hours, mins) = (minutes / 1440, minutes % 1440 / 60, minutes % 60);
+    match (days, hours, mins) {
+        (0, 0, _) => t!("{mins}분", mins),
+        (0, _, 0) => t!("{hours}시간", hours),
+        (0, ..) => t!("{hours}시간 {mins}분", hours, mins),
+        (_, 0, _) => t!("{days}일", days),
+        _ => t!("{days}일 {hours}시간", days, hours),
+    }
 }
 
 pub fn is_leap_year(year: i64) -> bool {
@@ -161,6 +175,20 @@ pub fn system_time_ms(time: std::time::SystemTime) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
+
+    #[test]
+    fn durations() {
+        assert_eq!(duration_text(45), "45분");
+        assert_eq!(duration_text(120), "2시간");
+        assert_eq!(duration_text(174), "2시간 54분");
+        assert_eq!(duration_text(1440), "1일");
+        assert_eq!(duration_text(2 * 1440 + 4 * 60 + 5), "2일 4시간");
+        let in_lang = |lang| with_lang(lang, || [duration_text(174), duration_text(1440), duration_text(2 * 1440 + 60)]);
+        assert_eq!(in_lang(Lang::En), ["2 hr 54 min", "1 day", "2 days 1 hr"]);
+        assert_eq!(in_lang(Lang::Ja), ["2時間54分", "1日", "2日1時間"]);
+        assert_eq!(in_lang(Lang::Zh), ["2 小时 54 分钟", "1 天", "2 天 1 小时"]);
+    }
 
     #[test]
     fn civil_round_trip() {

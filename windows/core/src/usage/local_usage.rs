@@ -8,7 +8,9 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use super::format::{compact_number, parse_date};
+use crate::i18n::Message;
 use crate::json::Json;
+use crate::msg;
 use crate::time::{Zone, local_day_start, system_time_ms};
 
 /// 처음 읽는 조각 크기. 한 줄이 더 길면 그때만 키운다(최대 `MAX_LINE_BYTES`까지).
@@ -59,7 +61,7 @@ impl ClaudeLocalUsage {
     }
 
     /// "오늘: 응답 12개 · 입력 1.2M · 출력 34K 토큰". 오늘 응답이 없으면 비어 있다.
-    pub fn today_notes(&mut self, now: i64, zone: &dyn Zone) -> Vec<String> {
+    pub fn today_notes(&mut self, now: i64, zone: &dyn Zone) -> Vec<Message> {
         let day_start = local_day_start(zone, now);
         let mut totals = Totals::default();
         let mut live = HashSet::new();
@@ -78,11 +80,11 @@ impl ClaudeLocalUsage {
         if totals.messages == 0 {
             return Vec::new();
         }
-        vec![format!(
-            "오늘: 응답 {}개 · 입력 {} · 출력 {} 토큰",
-            totals.messages,
-            compact_number(totals.input_tokens),
-            compact_number(totals.output_tokens)
+        vec![msg!(
+            "오늘: 응답 {count}개 · 입력 {input} · 출력 {output} 토큰",
+            count = totals.messages,
+            input = compact_number(totals.input_tokens),
+            output = compact_number(totals.output_tokens)
         )]
     }
 }
@@ -323,7 +325,7 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         let roots = vec![root.clone()];
         let mut usage = ClaudeLocalUsage::new(move || roots.clone());
-        let mut note = || usage.today_notes(now_ms(), &zone).join("");
+        let mut note = || usage.today_notes(now_ms(), &zone).iter().map(ToString::to_string).collect::<String>();
         let append = |text: &str| {
             use std::io::Write;
             std::fs::OpenOptions::new().append(true).open(&file).unwrap().write_all(text.as_bytes()).unwrap();
