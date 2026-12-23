@@ -104,30 +104,6 @@ jobs:
           if (-not $app.WaitForExit(10000)) { $app.Kill(); throw '끄라고 했는데 앱이 꺼지지 않았어요.' }
           if ($app.ExitCode -ne 0) { throw "앱이 비정상으로 꺼졌어요(종료 코드 $($app.ExitCode))." }
 
-      # 임시: 알림 등록 도구가 보여주는 글을 네 언어로 확인한다
-      - name: 알림 등록 도구를 네 언어로 돌려 보기(임시)
-        run: |
-          [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          function Run($culture, $options) {
-            "=== $culture $options"
-            powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [cultureinfo]::CurrentUICulture = '$culture'; & .\register-identity.ps1 $options; exit `$LASTEXITCODE" 2>&1 | ForEach-Object { "$_" }
-            "종료 코드 $LASTEXITCODE"
-          }
-          foreach ($culture in 'ko-KR', 'en-US', 'ja-JP', 'zh-CN', 'zh-TW', 'fr-FR') {
-            Run $culture '-NoRestart'
-            Run $culture '-Uninstall -NoRestart'
-          }
-          foreach ($culture in 'ko-KR', 'en-US', 'ja-JP', 'zh-CN') {
-            Run $culture '-ForceSigned -NoRestart'
-            Run $culture '-Uninstall -NoRestart'
-            Run $culture '-Uninstall -NoRestart'
-            Run $culture '-ExternalLocation C:\none'
-          }
-          "=== 켤 때의 언어: $((Get-UICulture).Name)"
-          cmd /c "register-identity.cmd -NoRestart"
-          cmd /c "register-identity.cmd -Uninstall -NoRestart"
-          $global:LASTEXITCODE = 0
-
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -189,15 +165,25 @@ jobs:
             test -s "snapshots/$language/onboarding-dark.png"
           done
 
-      # 임시: 네 언어의 화면을 눈으로 확인하려고 그림을 기록에 글자로 남긴다
+      # 임시: 맥의 언어를 바꿔 가며 앱을 켜 보고, 설정 창에서 언어를 골라 다시 시작해 본다
+      - name: 언어를 바꿔 보기(임시)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          mkdir -p e2e
+          defaults write app.mactatus.Mactatus notch.enabled -bool false
+          defaults write app.mactatus.Mactatus onboarding.version -int 99
+          swiftc -swift-version 5 -o "$RUNNER_TEMP/e2e" .github/e2e.swift
+          "$RUNNER_TEMP/e2e" "$PWD/e2e" "$PWD/build/Mactatus.app"
+
+      # 임시: 화면을 눈으로 확인하려고 그림을 기록에 글자로 남긴다
       - name: 그림을 기록에 남기기(임시)
         if: ${{ !cancelled() }}
         run: |
-          mkdir -p snapshots
-          (cd snapshots && zip -q -r "$RUNNER_TEMP/macos.zip" . -i '*/notch-*-dark.png' '*/settings-*-light.png' '*/*popover*-light.png' '*/drawer*-light.png' '*/onboarding-light.png' '*/menu-labels-dark.png') || true
-          (cd .build && zip -q -r "$RUNNER_TEMP/strings.zip" strings)
-          (cd build/Mactatus.app/Contents && zip -q -r "$RUNNER_TEMP/resources.zip" Resources -i '*.strings' '*.stringsdict')
-          for name in macos strings resources; do
+          mkdir -p snapshots e2e
+          (cd snapshots && zip -q -r "$RUNNER_TEMP/macos.zip" . -i '*/settings-light.png' '*/settings-dark.png' '*/settings-usage-light.png' '*/settings-notch-light.png') || true
+          (cd e2e && zip -q -r "$RUNNER_TEMP/e2e.zip" .) || true
+          for name in macos e2e; do
             [ -f "$RUNNER_TEMP/$name.zip" ] || continue
             echo "ZIP-SHA256 $(shasum -a 256 "$RUNNER_TEMP/$name.zip" | cut -d' ' -f1) $(stat -f %z "$RUNNER_TEMP/$name.zip")"
             echo "ZIP-BEGIN $name.zip"
