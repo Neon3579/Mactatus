@@ -1,4 +1,4 @@
-# 임시: 개발 맥과 같은 macOS 27 · Xcode 27에서 빌드하고 언어를 바꿔 본다(확인이 끝나면 지운다)
+# 임시: 고친 "지금 다시 시작"을 macOS 27과 26에서 여러 번 눌러 본다(확인이 끝나면 지운다)
 name: 임시 macOS 27
 on:
   push:
@@ -7,10 +7,14 @@ on:
 permissions:
   contents: read
 jobs:
-  macos27:
-    name: macOS 27
-    runs-on: xcode-27
+  restart:
+    name: 다시 시작 ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26-intel]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -19,16 +23,9 @@ jobs:
         run: |
           sw_vers -productVersion
           xcodebuild -version
-          swift --version
-          swiftc -emit-localized-strings -version
       - name: 앱 만들기
-        run: |
-          git apply .github/restart-modes.patch
-          time scripts/build.sh release
-          ls .build/strings | wc -l
-          ls build/Mactatus.app/Contents/Resources
+        run: scripts/build.sh release
       - name: 언어를 바꿔 보기
-        if: ${{ !cancelled() }}
         timeout-minutes: 12
         run: |
           mkdir -p e2e
@@ -36,11 +33,3 @@ jobs:
           defaults write app.mactatus.Mactatus onboarding.version -int 99
           swiftc -swift-version 5 -o "$RUNNER_TEMP/e2e" .github/e2e.swift
           "$RUNNER_TEMP/e2e" "$PWD/e2e" "$PWD/build/Mactatus.app"
-      - name: 그림을 기록에 남기기
-        if: ${{ !cancelled() }}
-        run: |
-          (cd e2e && zip -q -r "$RUNNER_TEMP/e2e.zip" .) || exit 0
-          echo "ZIP-SHA256 $(shasum -a 256 "$RUNNER_TEMP/e2e.zip" | cut -d' ' -f1) $(stat -f %z "$RUNNER_TEMP/e2e.zip")"
-          echo 'ZIP-BEGIN e2e.zip'
-          base64 -b 4000 -i "$RUNNER_TEMP/e2e.zip"
-          echo 'ZIP-END'

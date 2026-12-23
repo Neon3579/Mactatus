@@ -201,67 +201,111 @@ let before = shell("/usr/bin/defaults", ["read", "-g", "AppleLanguages"])
 print("처음 언어:", before)
 
 setSystem(["en-US"])
-func mode(_ key: String, _ value: String) { shell("/usr/bin/defaults", ["write", bundleID, key, value]) }
+shell("/usr/bin/defaults", ["delete", bundleID, "AppleLanguages"])
 
-print("1. 설정 창을 연 채 끄기")
-var relaunched = 0
-for number in 1...8 {
-    print("== 끄기 \(number)")
-    launch()
-    if openSettings("en"), !quit() { relaunched += 1 }
+// MARK: 1. 꺼진 직후에 여는 시험(단추를 누르지 않고 셸만)
+
+/// 앱을 끄면서 셸로 다시 켠다. (꺼진 뒤 다시 보일 때까지 걸린 초, 셸이 남긴 글)
+func relaunch(_ script: String) -> (Double?, String) {
+    if running() == nil { shell("/usr/bin/open", [appPath]) }
+    _ = waitFor("켜진 앱", 8) { () -> Bool? in statusItems().count == 3 ? true : nil }
+    guard let app = running() else { return (nil, "켜진 앱 없음") }
+    let pid = app.processIdentifier
+    let output = "\(folder)/shell.txt"
+    FileManager.default.createFile(atPath: output, contents: nil)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", script, "sh", String(pid), appPath, "Mactatus"]
+    process.standardOutput = FileHandle(forWritingAtPath: output)
+    process.standardError = process.standardOutput
+    try? process.run()
+    app.terminate()
+    while kill(pid, 0) == 0 { usleep(2_000) }
+    let gone = Date()
+    var seconds: Double?
+    while seconds == nil, Date().timeIntervalSince(gone) < 5 {
+        if processes().contains(where: { !$0.hasPrefix("\(pid) ") }) { seconds = Date().timeIntervalSince(gone) } else { pause(0.02) }
+    }
+    pause(1.2)
+    let count = processes().count
+    if count > 1 { print("  ✕ 앱이 \(count)개") ; failures.append("앱이 \(count)개") }
+    let text = (try? String(contentsOfFile: output, encoding: .utf8)) ?? ""
+    if seconds == nil, logsShown < 2 { logsShown += 1; systemLog(gone, before: 0.1, after: 1.5, lines: 70) }
+    return (seconds, text.replacingOccurrences(of: "\n", with: " / "))
 }
-print("## 8번 가운데 \(relaunched)번 저절로 다시 켜짐")
+let once = #"while kill -0 "$1" 2>/dev/null; do :; done; sleep 0.0; open "$2"; echo "open=$?""#
+let source = try! String(contentsOfFile: "App/Services/AppLanguage.swift", encoding: .utf8)
+let begin = source.range(of: "let script = \"\"\"\n")!, end = source.range(of: "\n            \"\"\"", range: begin.upperBound..<source.endIndex)!
+let real = String(source[begin.upperBound..<end.lowerBound])
+let quick = real.replacingOccurrences(of: "sleep 0.1; done", with: ":; done").replacingOccurrences(of: "open \"$2\"", with: "open \"$2\"; echo \"open=$?\"")
+print("고친 스크립트:\n\(real)")
+for (name, script, times) in [
+    ("한 번만 열기, 꺼진 직후", once.replacingOccurrences(of: "sleep 0.0; ", with: ""), 14),
+    ("한 번만 열기, 0.05초 뒤", once.replacingOccurrences(of: "sleep 0.0", with: "sleep 0.05"), 10),
+    ("한 번만 열기, 0.2초 뒤", once.replacingOccurrences(of: "sleep 0.0", with: "sleep 0.2"), 10),
+    ("고친 방법, 꺼진 직후", quick, 14),
+] {
+    var results: [String] = [], good = 0
+    for _ in 1...times {
+        let (seconds, text) = relaunch(script)
+        if seconds != nil { good += 1 }
+        results.append("\(seconds.map { String(format: "%.2f", $0) } ?? "안 켜짐")[\(text)]")
+    }
+    print("## \(name): \(times)번 가운데 \(good)번 켜짐")
+    results.forEach { print("   ", $0) }
+    if name.hasPrefix("고친") { check(good == times, "고친 방법은 모두 켜짐") }
+}
+shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
+pause(1)
 
-print("2. 언어를 고르고 다시 시작하기")
+// MARK: 2. 고친 앱에서 단추 누르기
+
 let names = ["en": "English", "ko": "한국어", "ja": "日本語", "zh": "简体中文"]
-let trace = "/tmp/restart.log"
-var traced = 0
-func traceLines() -> String {
-    let text = (try? String(contentsOfFile: trace, encoding: .utf8)) ?? ""
-    defer { traced = text.count }
-    return String(text.dropFirst(traced)).trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: "\n  : ")
-}
 /// 언어를 고르고 "지금 다시 시작"을 누른다. 그 언어로 하나만 켜져 있으면 true
-func change(from language: String, to next: String) -> Bool {
+func change(from language: String, to next: String?, shows: String) -> Bool {
+    let title = next.map { names[$0]! } ?? words[language]!.follow
     guard let old = running()?.processIdentifier, openSettings(language), let popup = search("AXPopUpButton", "") else { return false }
     press(popup)
-    press(waitFor("\(names[next]!) 항목", 5) { () -> AXUIElement? in find(popup, "AXMenuItem", names[next]!) ?? search("AXMenuItem", names[next]!) })
+    press(waitFor("\(title) 항목", 5) { () -> AXUIElement? in find(popup, "AXMenuItem", title) ?? search("AXMenuItem", title) })
     guard let button = waitFor("다시 시작 단추", 5, { search("AXButton", words[language]!.restart) }) else { return false }
     pause(0.3)
     let start = Date()
     press(button)
-    while Date().timeIntervalSince(start) < 9, processes().allSatisfy({ $0.hasPrefix("\(old) ") }) { pause(0.05) }
-    print("  \(String(format: "%.2f", Date().timeIntervalSince(start)))초: \(old) → \(processes())")
-    pause(2)
+    while Date().timeIntervalSince(start) < 12, processes().allSatisfy({ $0.hasPrefix("\(old) ") }) { pause(0.05) }
+    print("  @ \(String(format: "%.2f", Date().timeIntervalSince(start)))초: \(old) → \(processes().map { $0.prefix(6) })")
+    pause(1.8)
     let alive = processes()
-    print("  : \(traceLines())")
     guard alive.count == 1, !alive[0].hasPrefix("\(old) ") else {
         print("  ✕ 켜져 있는 앱 \(alive.count)개: \(alive)")
-        systemLog(start, before: 0.3, after: 4)
+        systemLog(start, before: 0.3, after: 5)
         return false
     }
-    return waitForItem(next) != nil
+    return waitForItem(shows) != nil
 }
-let order = ["ja", "ko", "zh", "en"]
-for name in ["now", "retry", "now", "retry"] {
-    mode("restart.mode", name)
-    var good = 0, now = "en"
-    shell("/usr/bin/defaults", ["write", bundleID, "AppleLanguages", "-array", "en"])
-    launch()
-    for next in order + order.prefix(2) {
-        print("== \(name): \(now) → \(next)")
-        if change(from: now, to: next) {
-            good += 1
-            now = next
-        } else {
-            shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
-            pause(1)
-            shell("/usr/bin/defaults", ["write", bundleID, "AppleLanguages", "-array", next == "zh" ? "zh-Hans" : next])
-            launch()
-            now = next
-        }
+launch()
+var now = "en"
+let round = ["ja", "ko", "zh", "en"]
+for (number, next) in (round + round + round + round + round + round).enumerated() {
+    print("== \(number + 1). \(now) → \(next)")
+    let ok = change(from: now, to: next, shows: next)
+    check(ok, "\(number + 1). \(now) → \(next)")
+    if !ok {
+        shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
+        pause(1)
+        shell("/usr/bin/defaults", ["write", bundleID, "AppleLanguages", "-array", next == "zh" ? "zh-Hans" : next])
+        launch()
     }
-    print("## \(name): 6번 가운데 \(good)번 됨")
-    shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
-    pause(1)
+    now = next
 }
+print("== 일본어로 바꿨다가 시스템 설정 따름으로 되돌리기")
+check(change(from: "en", to: "ja", shows: "ja"), "en → ja")
+check(change(from: "ja", to: nil, shows: "en"), "ja → 시스템 설정 따름")
+let value = stored()
+check(value.contains("does not exist") || value.contains("Could not find"), "저장한 값이 지워짐: \(value.suffix(80))")
+pause(1)
+let left = shell("/usr/bin/pgrep", ["-fl", "pgrep -qx"])
+check(left.isEmpty, "다시 켜는 셸이 남지 않음 \(left)")
+check(processes().count == 1, "앱이 하나만 켜져 있음")
+shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
+print(failures.isEmpty ? "## 모두 통과" : "## 실패 \(failures.count)개: \(failures)")
+exit(failures.isEmpty ? 0 : 1)
