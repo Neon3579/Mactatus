@@ -1,57 +1,69 @@
 diff --git a/App/MactatusApp.swift b/App/MactatusApp.swift
-index 73d96fc..49f2f5f 100644
+index 73d96fc..5f7db70 100644
 --- a/App/MactatusApp.swift
 +++ b/App/MactatusApp.swift
-@@ -56,7 +56,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
+@@ -56,7 +56,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
              interval: { TimeInterval(max(settings.refreshMinutes, 1) * 60) })
      }()
  
 +    // 임시: 끄는 방법을 견준다(quit.mode)
 +    private static let quitMode = UserDefaults.standard.string(forKey: "quit.mode") ?? "none"
++    private static let quitKeys = ["drawer", "system", "usage"].map { "NSStatusItem Preferred Position mactatus.\($0)" }
 +    private func quitTrace(_ text: String) {
-+        let positions = ["drawer", "system", "usage"].map { name -> String in
-+            let value = UserDefaults.standard.object(forKey: "NSStatusItem Preferred Position mactatus.\(name)")
-+            return "\(name)=" + (value.map { "\($0)" } ?? "-")
-+        }.joined(separator: " ")
++        let positions = Self.quitKeys.map { UserDefaults.standard.object(forKey: $0).map { "\($0)" } ?? "-" }.joined(separator: "/")
 +        let line = "\(Date().timeIntervalSince1970) pid=\(getpid()) mode=\(Self.quitMode) \(text) \(positions) active=\(NSApp.isActive)\n"
 +        guard let file = fopen("/tmp/mactatus-quit.log", "a") else { return }
 +        fputs(line, file)
 +        fclose(file)
 +    }
-+    private func removeItemsForQuit() {
++    private func removeItemsForQuit(restoring: Bool) {
++        let saved = Self.quitKeys.map { UserDefaults.standard.object(forKey: $0) }
 +        usageItem?.uninstall()
 +        systemItem?.uninstall()
 +        drawer.stop()
 +        quitTrace("removed")
-+    }
-+    private func replyLater(_ seconds: Double) -> NSApplication.TerminateReply {
-+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
-+            MainActor.assumeIsolated {
-+                self?.quitTrace("reply")
-+                NSApp.reply(toApplicationShouldTerminate: true)
-+            }
-+        }
-+        RunLoop.main.add(timer, forMode: .common)
-+        RunLoop.main.add(timer, forMode: .modalPanel)
-+        return .terminateLater
++        guard restoring else { return }
++        for (key, value) in zip(Self.quitKeys, saved) { if let value { UserDefaults.standard.set(value, forKey: key) } }
++        quitTrace("restored")
 +    }
 +
 +    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
 +        quitTrace("should")
 +        switch Self.quitMode {
++        case "ssleep":
++            removeItemsForQuit(restoring: true)
++            Thread.sleep(forTimeInterval: 0.15)
++            return .terminateNow
++        case "sspin":
++            removeItemsForQuit(restoring: true)
++            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
++            return .terminateNow
 +        case "later":
-+            removeItemsForQuit()
-+            return replyLater(0.15)
-+        case "hide":
-+            NSApp.hide(nil)
-+            return replyLater(0.15)
++            removeItemsForQuit(restoring: true)
++            let timer = Timer(timeInterval: 0.15, repeats: false) { [weak self] _ in
++                MainActor.assumeIsolated {
++                    self?.quitTrace("reply")
++                    NSApp.reply(toApplicationShouldTerminate: true)
++                }
++            }
++            RunLoop.main.add(timer, forMode: .common)
++            RunLoop.main.add(timer, forMode: .modalPanel)
++            return .terminateLater
 +        default:
 +            return .terminateNow
 +        }
 +    }
 +
      func applicationWillTerminate(_ notification: Notification) {
-+        if Self.quitMode == "will" { removeItemsForQuit() }
++        switch Self.quitMode {
++        case "wsleep":
++            removeItemsForQuit(restoring: false)
++            Thread.sleep(forTimeInterval: 0.15)
++        case "wspin":
++            removeItemsForQuit(restoring: false)
++            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.15))
++        default: break
++        }
 +        quitTrace("will")
          MediaAdapter.terminateRunning()
      }

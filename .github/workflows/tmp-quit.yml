@@ -1,4 +1,4 @@
-# 임시: 앱을 끄는 방법마다 저절로 다시 켜지는 횟수를 센다(확인이 끝나면 지운다)
+# 임시: 아이콘을 빼고 기다리는 방법을 견준다(확인이 끝나면 지운다)
 name: tmp-quit
 on:
   push:
@@ -13,14 +13,14 @@ jobs:
   quit:
     name: quit ${{ matrix.os }} ${{ matrix.number }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: xcode-27, number: 1, plan: 'none:40,will:40,later:40,hide:40,none-inactive:15', rounds: 2, minutes: 18 }
-          - { os: xcode-27, number: 2, plan: 'none:40,will:40,later:40,hide:40,none-inactive:15', rounds: 2, minutes: 18 }
-          - { os: macos-26-intel, number: 1, plan: 'none:12,will:12,later:12,hide:4', rounds: 1, minutes: 10 }
+          - { os: xcode-27, number: 1, plan: 'wsleep/event:5,wspin/event:5,ssleep/event:5,sspin/event:5,later/event:5,wsleep/button:2,wspin/button:2,ssleep/button:2,sspin/button:2,later/button:2,wsleep/signal:2,wspin/signal:2,ssleep/signal:2,sspin/signal:2,later/signal:2,wsleep/move:1,wspin/move:1,ssleep/move:1,sspin/move:1,later/move:1', minutes: 14 }
+          - { os: xcode-27, number: 2, plan: 'wsleep/event:5,wspin/event:5,ssleep/event:5,sspin/event:5,later/event:5,wsleep/button:2,wspin/button:2,ssleep/button:2,sspin/button:2,later/button:2,wsleep/signal:2,wspin/signal:2,ssleep/signal:2,sspin/signal:2,later/signal:2,wsleep/move:1,wspin/move:1,ssleep/move:1,sspin/move:1,later/move:1', minutes: 14 }
+          - { os: macos-26-intel, number: 1, plan: 'wsleep/event:5,wspin/event:5,ssleep/event:5,sspin/event:5,later/event:5,wsleep/button:2,wspin/button:2,ssleep/button:2,sspin/button:2,later/button:2,wsleep/signal:2,wspin/signal:2,ssleep/signal:2,sspin/signal:2,later/signal:2,wsleep/move:1,wspin/move:1,ssleep/move:1,sspin/move:1,later/move:1', minutes: 10 }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,6 +29,7 @@ jobs:
         run: |
           sw_vers -productVersion
           xcodebuild -version
+          swift --version
       - name: Harness
         run: swiftc -swift-version 5 -o "$RUNNER_TEMP/quit" .github/tmp-quit.swift
       - name: Build
@@ -41,14 +42,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           defaults write app.mactatus.Mactatus notch.enabled -bool false
           defaults write app.mactatus.Mactatus onboarding.version -int 99
-          "$RUNNER_TEMP/quit" "$RUNNER_TEMP/out" "$PWD/build/Mactatus.app" '${{ matrix.plan }}' ${{ matrix.rounds }} ${{ matrix.minutes }}
-      - name: MenuBarAgent
-        if: ${{ !cancelled() }}
-        run: |
-          agent=/System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent
-          [ -f "$agent" ] || { ls /System/Library/CoreServices | grep -iE 'menu|control'; exit 0; }
-          otool -L "$agent" | grep -iE 'menu|status|front|board|scene' || true
-          strings -a "$agent" | grep -iE 'preferredposition|presentation|status-items|remnant|bootstrap|relaunch|autosave' | sort -u | cut -c1-200 | head -150
+          "$RUNNER_TEMP/quit" "$RUNNER_TEMP/out" "$PWD/build/Mactatus.app" '${{ matrix.plan }}' ${{ matrix.minutes }}
       - name: Files
         if: ${{ !cancelled() }}
         run: |

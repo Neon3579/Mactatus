@@ -5,12 +5,14 @@ import ApplicationServices
 setvbuf(stdout, nil, _IONBF, 0)
 let folder = CommandLine.arguments[1]
 let appPath = CommandLine.arguments[2]
-/// 방법마다 몇 번씩: "none:30,later:30"
+/// 할 시험: "event:30,button:10,signal:5"(끄는 길마다 몇 번), "restart:8"(지금 다시 시작), "move:2,move-restart:2"(아이콘 자리).
+/// "wsleep/event:5"처럼 앞에 붙이면 앱의 끄기 방법(quit.mode)을 바꿔서 한다
 let plan: [(mode: String, times: Int)] = CommandLine.arguments[3].split(separator: ",").map {
     let parts = $0.split(separator: ":")
     return (String(parts[0]), Int(parts[1])!)
 }
-let positionRounds = Int(CommandLine.arguments[4])!
+func action(_ mode: String) -> String { String(mode.split(separator: "/").last!) }
+func times(_ name: String) -> Int { plan.first { $0.mode == name }?.times ?? 0 }
 let bundleID = "app.mactatus.Mactatus"
 let started = Date()
 
@@ -104,10 +106,15 @@ func find(_ element: AXUIElement, _ role: String, _ text: String, _ depth: Int =
 }
 func search(_ role: String, _ text: String) -> AXUIElement? {
     guard let app = current() else { return nil }
-    let roots = (attribute(app, "AXWindows") as? [AXUIElement] ?? []) + ["AXFocusedWindow", "AXMainWindow"].compactMap { element(app, $0) }
+    let roots = (attribute(app, "AXWindows") as? [AXUIElement] ?? []) + ["AXFocusedWindow", "AXMainWindow"].compactMap { element(app, $0) } + children(app)
     for root in roots { if let found = find(root, role, text) { return found } }
     return nil
 }
+/// 네 언어 가운데 지금 보이는 이름의 단추
+func button(_ names: [String]) -> AXUIElement? { names.lazy.compactMap { search("AXButton", $0) }.first }
+let settingsNames = ["Settings…", "설정…", "設定…", "设置…"]
+let quitNames = ["Quit", "종료", "終了", "退出"]
+let restartNames = ["Restart Now", "지금 다시 시작", "今すぐ再起動", "立即重新启动"]
 @discardableResult
 func press(_ element: AXUIElement?) -> Bool {
     guard let element else { return false }
@@ -120,7 +127,7 @@ func icons() -> [Icon] {
     guard let app = current(), let bar = element(app, "AXExtrasMenuBar") else { return [] }
     return children(bar).map { item in
         let text = label(item)
-        let name = text.contains("Drawer") ? "drawer" : text.contains("Usage") ? "usage" : text.contains("System") ? "system" : text
+        let name = text.contains("Mactatus") ? "drawer" : text.contains("AI") ? "usage" : text.isEmpty ? "?" : "system"
         return Icon(name: name, frame: frame(item), element: item)
     }.sorted { $0.frame.minX < $1.frame.minX }
 }
@@ -142,7 +149,14 @@ func describe(_ icons: [Icon]) -> String { icons.map { "\($0.name)@\(Int($0.fram
 
 // MARK: - 켜기·끄기
 
-func setMode(_ mode: String) { shell("/usr/bin/defaults", ["write", bundleID, "quit.mode", mode]) }
+/// 다음에 켤 앱의 끄기 방법. 앞에 붙은 것이 없으면 앱이 하던 대로
+func setMode(_ mode: String) {
+    if mode.contains("/") {
+        shell("/usr/bin/defaults", ["write", bundleID, "quit.mode", String(mode.split(separator: "/")[0])])
+    } else {
+        shell("/usr/bin/defaults", ["delete", bundleID, "quit.mode"])
+    }
+}
 func killAll() {
     for _ in 1...5 where !pids().isEmpty {
         shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
@@ -165,19 +179,25 @@ func launch() -> pid_t? {
 func openSettings() -> Bool {
     guard let icon = icons().first(where: { $0.name == "usage" }) else { return false }
     press(icon.element)
-    guard let button = waitFor("팝오버의 설정 단추", 8, { search("AXButton", "Settings…") }) else { return false }
-    press(button)
+    guard let settingsButton = waitFor("팝오버의 설정 단추", 8, { button(settingsNames) }) else { return false }
+    press(settingsButton)
     return waitFor("설정 창", 8, { search("AXPopUpButton", "") }) != nil
 }
 struct Quit { let mode, front: String; let pid: pid_t; let asked, gone: Date; let again: pid_t?; let againAfter: Double }
 var quits: [Quit] = []
 /// 끄고 1.6초 동안 다시 켜지는지 지켜본다
 @discardableResult
-func quit(_ pid: pid_t, _ mode: String) -> Quit {
+func quit(_ pid: pid_t, _ mode: String = "event") -> Quit {
     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "-"
     let app = NSRunningApplication(processIdentifier: pid)
+    var quitButton: AXUIElement?
+    if action(mode).hasPrefix("button") {
+        press(icons().first { $0.name == "usage" }?.element)
+        quitButton = waitFor("팝오버의 종료 단추", 8, { button(quitNames) })
+        pause(0.3)
+    }
     let asked = Date()
-    app?.terminate()
+    if action(mode).hasPrefix("signal") { kill(pid, SIGTERM) } else if let quitButton { press(quitButton) } else { app?.terminate() }
     while kill(pid, 0) == 0, Date().timeIntervalSince(asked) < 10 { usleep(1_000) }
     let gone = Date()
     if kill(pid, 0) == 0 { print("  ✕ 10초가 지나도 꺼지지 않음"); killAll() }
@@ -234,26 +254,21 @@ func collectLog() {
 print("macOS", ProcessInfo.processInfo.operatingSystemVersionString)
 print("손쉬운 사용:", AXIsProcessTrusted(), "이벤트 보내기:", CGPreflightPostEventAccess(), "화면:", NSScreen.main.map { "\($0.frame)" } ?? "-")
 killAll()
-shell("/bin/rm", ["-f", "/tmp/mactatus-quit.log"])
-var left = plan
+let quitModes = plan.filter { !["restart", "move", "move-restart"].contains(action($0.mode)) }
+var left = quitModes
 var number = 0
-let deadline = started.addingTimeInterval(Double(CommandLine.arguments[5])! * 60)
+let deadline = started.addingTimeInterval(Double(CommandLine.arguments[4])! * 60)
 while left.contains(where: { $0.times > 0 }), Date() < deadline {
     for index in left.indices where left[index].times > 0 && Date() < deadline {
         left[index].times -= 1
         number += 1
         let mode = left[index].mode
-        // "none-inactive": 설정 창을 연 채 다른 앱을 앞에 두고 끄기, "none-plain": 창을 열지 않고 끄기
-        let base = String(mode.split(separator: "-")[0])
-        setMode(base)
+        setMode(mode)
         guard let pid = launch() else { killAll(); continue }
         if number == 1 { print("메뉴바:", describe(allIcons())) }
+        // "event-plain"처럼 -plain이 붙으면 설정 창을 열지 않고 끈다
         if !mode.hasSuffix("-plain") { guard openSettings() else { killAll(); continue } }
         pause(0.4)
-        if mode.hasSuffix("-inactive") {
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
-            pause(0.6)
-        }
         let result = quit(pid, mode)
         print("\(number). \(mode) \(stamp(result.asked)) 앞의 앱 \(result.front), \(Int(result.gone.timeIntervalSince(result.asked) * 1000))ms에 꺼짐",
               result.again.map { "→ ! 다시 켜짐 \($0) \(Int(result.againAfter * 1000))ms 뒤" } ?? "")
@@ -264,14 +279,52 @@ for (index, quit) in quits.enumerated() {
     table += "\(index + 1)\t\(quit.mode)\t\(quit.front)\t\(quit.pid)\t\(stamp(quit.asked))\t\(stamp(quit.gone))\t\(quit.again.map(String.init) ?? "-")\t\(Int(quit.againAfter * 1000))\n"
 }
 try? table.write(toFile: "\(folder)/quits.tsv", atomically: true, encoding: .utf8)
-for (mode, _) in plan {
+for (mode, _) in quitModes {
     let mine = quits.filter { $0.mode == mode }
-    let times = mine.map { Int($0.gone.timeIntervalSince($0.asked) * 1000) }.sorted()
-    print("## \(mode): \(mine.count)번 가운데 \(mine.filter { $0.again != nil }.count)번 저절로 다시 켜짐. 꺼지는 데 \(times.first ?? 0)~\(times.last ?? 0)ms(가운데 \(times.isEmpty ? 0 : times[times.count / 2]))")
+    let spent = mine.map { Int($0.gone.timeIntervalSince($0.asked) * 1000) }.sorted()
+    print("## \(mode): \(mine.count)번 가운데 \(mine.filter { $0.again != nil }.count)번 저절로 다시 켜짐. 꺼지는 데 \(spent.first ?? 0)~\(spent.last ?? 0)ms(가운데 \(spent.isEmpty ? 0 : spent[spent.count / 2]))")
 }
 collectLog()
 
-// MARK: - 시험 2: ⌘-끌기로 옮긴 자리
+// MARK: - 시험 2: "지금 다시 시작"
+
+/// 설정 창에서 언어를 고르고 "지금 다시 시작"을 누른다. 새로 켜진 앱의 번호
+func restart(_ language: String) -> pid_t? {
+    guard let old = running()?.processIdentifier, openSettings(), let popup = search("AXPopUpButton", "") else { return nil }
+    press(popup)
+    press(waitFor("\(language) 항목", 5) { () -> AXUIElement? in find(popup, "AXMenuItem", language) ?? search("AXMenuItem", language) })
+    guard let restartButton = waitFor("다시 시작 단추", 5, { button(restartNames) }) else { return nil }
+    pause(0.3)
+    let asked = Date()
+    press(restartButton)
+    let found = waitFor("다시 켜진 앱", 15) { () -> pid_t? in pids().first { $0 != old } }
+    let seconds = Date().timeIntervalSince(asked)
+    pause(2.5)
+    let alive = pids()
+    guard let next = found, alive == [next] else { print("  ✕ 켜져 있는 앱: \(alive)"); return nil }
+    guard waitFor("메뉴바 아이콘 세 개", 15, { () -> Bool? in icons().count == 3 ? true : nil }) != nil else { return nil }
+    print("  \(old) → \(next), \(String(format: "%.1f", seconds))초")
+    return next
+}
+let languages = [("日本語", "AI使用量"), ("한국어", "AI 사용량"), ("简体中文", "AI 用量"), ("English", "AI Usage")]
+var restarted = 0
+setMode("")
+if times("restart") > 0, launch() != nil {
+    for round in 0..<times("restart") {
+        let (language, shown) = languages[round % languages.count]
+        let pid = restart(language)
+        let title = icons().first { $0.name == "usage" }.map { label($0.element) } ?? "-"
+        let good = pid != nil && title.contains(shown)
+        if good { restarted += 1 }
+        print("  \(good ? "✓" : "✕") \(round + 1). \(language)로 다시 시작: \(title)")
+        if !good { killAll(); shell("/usr/bin/defaults", ["delete", bundleID, "AppleLanguages"]); _ = launch() }
+    }
+    print("## 지금 다시 시작: \(times("restart"))번 가운데 \(restarted)번 고른 언어로 하나만 켜짐")
+    killAll()
+    shell("/usr/bin/defaults", ["delete", bundleID, "AppleLanguages"])
+}
+
+// MARK: - 시험 3: ⌘-끌기로 옮긴 자리
 
 func post(_ type: CGEventType, _ point: CGPoint, _ flags: CGEventFlags) {
     guard let event = CGEvent(mouseEventSource: CGEventSource(stateID: .hidSystemState), mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }
@@ -306,44 +359,52 @@ func savedPositions() -> String {
         .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "NSStatusItem ", with: "") }.joined(separator: " ")
 }
 func picture(_ name: String) { shell("/usr/sbin/screencapture", ["-x", "-R0,0,\(Int(NSScreen.main?.frame.width ?? 1024)),34", "\(folder)/\(name).png"]) }
+/// 이름의 순서(다른 아이콘 포함). 자리를 알 수 없는 숨은 것은 뺀다
+func order(_ icons: [Icon]) -> [String] { icons.filter { $0.frame.width > 0 }.map(\.name) }
 
 var moves: [String] = []
-for mode in ["none", "will", "later", "hide"] where positionRounds > 0 {
-    for round in 1...positionRounds {
-        print("== 자리 \(mode) \(round)")
+for (mode, count) in plan where action(mode).hasPrefix("move") {
+    for round in 1...count {
+        let name = "\(mode.replacingOccurrences(of: "/", with: "-"))-\(round)"
+        print("== 자리 \(name)")
         setMode(mode)
         guard let pid = launch() else { killAll(); continue }
         pause(1.2)
         let before = allIcons(), mine = icons()
         print("  처음:", describe(before))
-        print("  저장값:", savedPositions())
         guard mine.count == 3 else { continue }
         // 맨 왼쪽 아이콘을 맨 오른쪽 아이콘 너머로 끈다
         let from = CGPoint(x: mine[0].frame.midX, y: mine[0].frame.midY)
         drag(from: from, to: CGPoint(x: mine[2].frame.maxX - 2, y: from.y))
         pause(1.2)
-        let moved = allIcons()
+        let moved = allIcons(), kept = savedPositions()
         print("  \(mine[0].name)을(를) 옮긴 뒤:", describe(moved))
-        print("  저장값:", savedPositions())
-        picture("\(mode)-\(round)-moved")
-        _ = openSettings()
-        pause(0.3)
-        let result = quit(pid, mode)
-        print("  끈 뒤 저장값:", savedPositions(), result.again == nil ? "" : "(저절로 다시 켜짐)")
-        guard let next = launch() else { killAll(); continue }
+        print("  저장값:", kept)
+        picture("\(name)-moved")
+        if action(mode) == "move" {
+            guard openSettings() else { killAll(); continue }
+            pause(0.3)
+            let result = quit(pid, "event")
+            print("  끈 뒤 저장값:", savedPositions() == kept ? "그대로" : savedPositions(), result.again == nil ? "" : "(저절로 다시 켜짐)")
+            guard launch() != nil else { killAll(); continue }
+        } else {
+            guard restart(languages[(round - 1) % 4].0) != nil else { killAll(); continue }
+        }
         pause(1.2)
         let after = allIcons()
         print("  다시 켠 뒤:", describe(after))
-        print("  저장값:", savedPositions())
-        picture("\(mode)-\(round)-after")
-        let changed = before.map(\.name) != moved.map(\.name), kept = moved.map(\.name) == after.map(\.name)
-        moves.append("\(mode) \(round): 옮겨짐 \(changed), 다시 켠 뒤 그대로 \(kept)")
+        print("  저장값:", savedPositions() == kept ? "그대로" : savedPositions())
+        picture("\(name)-after")
+        moves.append("\(name): 옮겨짐 \(order(before) != order(moved)), 다시 켠 뒤 그대로 \(order(moved) == order(after)), 저장값 그대로 \(savedPositions() == kept)")
         print("  →", moves.last!)
-        quit(next, mode)
+        if let last = running()?.processIdentifier { quit(last) }
+        shell("/usr/bin/defaults", ["delete", bundleID, "AppleLanguages"])
     }
 }
 moves.forEach { print("##", $0) }
-print("--- 앱이 남긴 기록(끝 40줄)")
-print(shell("/usr/bin/tail", ["-40", "/tmp/mactatus-quit.log"]))
-shell("/bin/cp", ["/tmp/mactatus-quit.log", "\(folder)/app.log"])
 killAll()
+if FileManager.default.fileExists(atPath: "/tmp/mactatus-quit.log") {
+    print("--- 앱이 남긴 기록(끝 30줄)")
+    print(shell("/usr/bin/tail", ["-30", "/tmp/mactatus-quit.log"]))
+    shell("/bin/cp", ["/tmp/mactatus-quit.log", "\(folder)/app.log"])
+}
