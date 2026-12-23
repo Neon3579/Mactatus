@@ -183,6 +183,9 @@ func openSettings() -> Bool {
     press(settingsButton)
     return waitFor("설정 창", 8, { search("AXPopUpButton", "") }) != nil
 }
+/// 켜져 있는 음악 어댑터(perl)의 수
+func adapters() -> Int { shell("/usr/bin/pgrep", ["-f", "mediaremote-adapter.pl"]).split(separator: "\n").count }
+var adaptersSeen = 0, adaptersLeft = 0
 struct Quit { let mode, front: String; let pid: pid_t; let asked, gone: Date; let again: pid_t?; let againAfter: Double }
 var quits: [Quit] = []
 /// 끄고 1.6초 동안 다시 켜지는지 지켜본다
@@ -196,6 +199,7 @@ func quit(_ pid: pid_t, _ mode: String = "event") -> Quit {
         quitButton = waitFor("팝오버의 종료 단추", 8, { button(quitNames) })
         pause(0.3)
     }
+    if adapters() > 0 { adaptersSeen += 1 }
     let asked = Date()
     if action(mode).hasPrefix("signal") { kill(pid, SIGTERM) } else if let quitButton { press(quitButton) } else { app?.terminate() }
     while kill(pid, 0) == 0, Date().timeIntervalSince(asked) < 10 { usleep(1_000) }
@@ -209,6 +213,7 @@ func quit(_ pid: pid_t, _ mode: String = "event") -> Quit {
     }
     let result = Quit(mode: mode, front: front, pid: pid, asked: asked, gone: gone, again: again, againAfter: again == nil ? 0 : after)
     quits.append(result)
+    if adapters() > 0 { adaptersLeft += 1 }
     if again != nil { killAll() }
     return result
 }
@@ -284,6 +289,7 @@ for (mode, _) in quitModes {
     let spent = mine.map { Int($0.gone.timeIntervalSince($0.asked) * 1000) }.sorted()
     print("## \(mode): \(mine.count)번 가운데 \(mine.filter { $0.again != nil }.count)번 저절로 다시 켜짐. 꺼지는 데 \(spent.first ?? 0)~\(spent.last ?? 0)ms(가운데 \(spent.isEmpty ? 0 : spent[spent.count / 2]))")
 }
+print("## 음악 어댑터: 끄기 전에 켜져 있던 것 \(adaptersSeen)번, 끈 뒤에 남은 것 \(adaptersLeft)번")
 collectLog()
 
 // MARK: - 시험 2: "지금 다시 시작"

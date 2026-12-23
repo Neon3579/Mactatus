@@ -1,4 +1,4 @@
-# 임시: 아이콘을 빼고 기다리는 방법을 견준다(확인이 끝나면 지운다)
+# 임시: 고친 앱을 여러 번 껐다 켜 본다(확인이 끝나면 지운다)
 name: tmp-quit
 on:
   push:
@@ -18,9 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: xcode-27, number: 1, plan: 'wsleep/event:5,wspin/event:5,ssleep/event:5,sspin/event:5,later/event:5,wsleep/button:2,wspin/button:2,ssleep/button:2,sspin/button:2,later/button:2,wsleep/signal:2,wspin/signal:2,ssleep/signal:2,sspin/signal:2,later/signal:2,wsleep/move:1,wspin/move:1,ssleep/move:1,sspin/move:1,later/move:1', minutes: 14 }
-          - { os: xcode-27, number: 2, plan: 'wsleep/event:5,wspin/event:5,ssleep/event:5,sspin/event:5,later/event:5,wsleep/button:2,wspin/button:2,ssleep/button:2,sspin/button:2,later/button:2,wsleep/signal:2,wspin/signal:2,ssleep/signal:2,sspin/signal:2,later/signal:2,wsleep/move:1,wspin/move:1,ssleep/move:1,sspin/move:1,later/move:1', minutes: 14 }
-          - { os: macos-26-intel, number: 1, plan: 'wsleep/event:5,wspin/event:5,ssleep/event:5,sspin/event:5,later/event:5,wsleep/button:2,wspin/button:2,ssleep/button:2,sspin/button:2,later/button:2,wsleep/signal:2,wspin/signal:2,ssleep/signal:2,sspin/signal:2,later/signal:2,wsleep/move:1,wspin/move:1,ssleep/move:1,sspin/move:1,later/move:1', minutes: 10 }
+          - { os: xcode-27, number: 1, plan: 'event:45,button:15,signal:10,event-plain:10,restart:12,move:2,move-restart:2', minutes: 16, notch: false, test: true }
+          - { os: xcode-27, number: 2, plan: 'event:45,button:15,signal:10,event-plain:10,restart:12,move:2,move-restart:2', minutes: 16, notch: false, test: false }
+          - { os: xcode-27, number: 3, plan: 'event:20,button:5,signal:5,restart:4,move:1,move-restart:1', minutes: 12, notch: true, test: false }
+          - { os: macos-26-intel, number: 1, plan: 'event:12,button:4,signal:4,event-plain:2,restart:4,move:2,move-restart:2', minutes: 10, notch: false, test: false }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,16 +34,17 @@ jobs:
       - name: Harness
         run: swiftc -swift-version 5 -o "$RUNNER_TEMP/quit" .github/tmp-quit.swift
       - name: Build
-        run: |
-          git apply .github/tmp-quit-modes.patch
-          scripts/build.sh release
+        run: scripts/build.sh release
       - name: Try
         timeout-minutes: 32
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          defaults write app.mactatus.Mactatus notch.enabled -bool false
+          defaults write app.mactatus.Mactatus notch.enabled -bool ${{ matrix.notch }}
           defaults write app.mactatus.Mactatus onboarding.version -int 99
           "$RUNNER_TEMP/quit" "$RUNNER_TEMP/out" "$PWD/build/Mactatus.app" '${{ matrix.plan }}' ${{ matrix.minutes }}
+      - name: Test
+        if: ${{ !cancelled() && matrix.test }}
+        run: swift test
       - name: Files
         if: ${{ !cancelled() }}
         run: |
