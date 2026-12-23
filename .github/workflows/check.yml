@@ -165,31 +165,15 @@ jobs:
             test -s "snapshots/$language/onboarding-dark.png"
           done
 
-      # 임시: 맥의 언어를 바꿔 가며 앱을 켜 보고, 설정 창에서 언어를 골라 다시 시작해 본다
-      - name: 언어를 바꿔 보기(임시)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: |
-          mkdir -p e2e
-          defaults write app.mactatus.Mactatus notch.enabled -bool false
-          defaults write app.mactatus.Mactatus onboarding.version -int 99
-          swiftc -swift-version 5 -o "$RUNNER_TEMP/e2e" .github/e2e.swift
-          "$RUNNER_TEMP/e2e" "$PWD/e2e" "$PWD/build/Mactatus.app"
-
       # 임시: 화면을 눈으로 확인하려고 그림을 기록에 글자로 남긴다
       - name: 그림을 기록에 남기기(임시)
         if: ${{ !cancelled() }}
         run: |
-          mkdir -p snapshots e2e
-          (cd snapshots && zip -q -r "$RUNNER_TEMP/macos.zip" . -i '*/settings-light.png' '*/settings-dark.png' '*/settings-usage-light.png' '*/settings-notch-light.png') || true
-          (cd e2e && zip -q -r "$RUNNER_TEMP/e2e.zip" .) || true
-          for name in macos e2e; do
-            [ -f "$RUNNER_TEMP/$name.zip" ] || continue
-            echo "ZIP-SHA256 $(shasum -a 256 "$RUNNER_TEMP/$name.zip" | cut -d' ' -f1) $(stat -f %z "$RUNNER_TEMP/$name.zip")"
-            echo "ZIP-BEGIN $name.zip"
-            base64 -b 4000 -i "$RUNNER_TEMP/$name.zip"
-            echo 'ZIP-END'
-          done
+          (cd snapshots && zip -q -r "$RUNNER_TEMP/macos.zip" . -i '*/system-popover-sample-*.png' '*/clipboard-popup*.png' '*/notch-media-missing-light.png')
+          echo "ZIP-SHA256 $(shasum -a 256 "$RUNNER_TEMP/macos.zip" | cut -d' ' -f1) $(stat -f %z "$RUNNER_TEMP/macos.zip")"
+          echo 'ZIP-BEGIN macos.zip'
+          base64 -b 4000 -i "$RUNNER_TEMP/macos.zip"
+          echo 'ZIP-END'
 
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
