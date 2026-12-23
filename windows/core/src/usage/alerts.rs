@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 
-use super::format::reset_text;
-use super::{ProviderId, UsageSnapshot};
+use super::format::reset_sentence;
+use super::{ProviderId, TitlePart, UsageSnapshot, UsageWindow};
 use crate::fmt::round_away;
+use crate::t;
 use crate::time::{HOUR, SECOND};
 
 /// 알림 설정(설정 화면의 값).
@@ -38,7 +39,6 @@ impl UsageAlertPlanner {
             return Vec::new();
         }
         let mut alerts = Vec::new();
-        let service = service_name(snapshot);
         for window in &snapshot.windows {
             let key = format!("{}.{}", snapshot.provider.key(), window.id);
             let previous = self.last_percent.insert(key.clone(), window.used_percent);
@@ -57,12 +57,9 @@ impl UsageAlertPlanner {
             };
             if level > self.notified_level.get(&cycle).copied().unwrap_or(0) {
                 self.notified_level.insert(cycle.clone(), level);
-                let percent = round_away(window.used_percent);
-                let body = match reset_text(window.resets_at, now) {
-                    Some(reset) => format!("{reset}돼요."),
-                    None => "남은 한도를 확인해 주세요.".to_owned(),
-                };
-                alerts.push(UsageAlert { id: cycle, title: format!("{service} {} 한도 {percent}%", window.title), body });
+                let title = t!("{name} 한도 {percent}%", name = limit_name(snapshot, window), percent = round_away(window.used_percent));
+                let body = reset_sentence(window.resets_at, now).unwrap_or_else(|| t!("남은 한도를 확인해 주세요.").to_owned());
+                alerts.push(UsageAlert { id: cycle, title, body });
             }
 
             if settings.reset_alerts
@@ -71,8 +68,8 @@ impl UsageAlertPlanner {
             {
                 alerts.push(UsageAlert {
                     id: format!("{key}.reset"),
-                    title: format!("{service} {} 한도가 리셋됐어요", window.title),
-                    body: "다시 쓸 수 있어요.".into(),
+                    title: t!("{name} 한도가 리셋됐어요", name = limit_name(snapshot, window)),
+                    body: t!("다시 쓸 수 있어요.").to_owned(),
                 });
             }
         }
@@ -93,11 +90,18 @@ pub fn service_name(snapshot: &UsageSnapshot) -> &str {
     if snapshot.provider == ProviderId::Gemini && !snapshot.source.is_empty() { &snapshot.source } else { snapshot.provider.display_name() }
 }
 
+/// 알림 제목에 쓰는 한도 이름: "Claude Code 5시간". 길이를 모르는 한도는 뒤에 "한도"가 또 붙으므로 뺀다.
+fn limit_name(snapshot: &UsageSnapshot, window: &UsageWindow) -> String {
+    let parts: Vec<String> = window.title.parts().iter().filter(|part| **part != TitlePart::Limit).map(ToString::to_string).collect();
+    let service = service_name(snapshot);
+    if parts.is_empty() { service.to_owned() } else { format!("{service} {}", parts.join(" · ")) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
     use crate::testing::now;
-    use crate::usage::UsageWindow;
 
     fn snapshot(provider: ProviderId, source: &str, windows: Vec<UsageWindow>) -> UsageSnapshot {
         UsageSnapshot { provider, source: source.into(), plan: None, windows, notes: vec![], fetched_at: now() }
@@ -113,7 +117,7 @@ mod tests {
         let settings = AlertSettings { enabled: true, warn_percent: 80, critical_percent: 95, reset_alerts: true };
         let reset = now() + (3 * 3600 + 12 * 60 + 30) * 1000;
         let at = |percent: f64, resets_at: i64| {
-            snapshot(ProviderId::Claude, "Claude", vec![UsageWindow::new("five_hour", "5시간", percent, Some(resets_at))])
+            snapshot(ProviderId::Claude, "Claude", vec![UsageWindow::new("five_hour", TitlePart::Hours(5), percent, Some(resets_at))])
         };
 
         assert!(planner.handle(&at(50.0, reset), settings, now()).is_empty(), "기준 아래");
@@ -135,7 +139,7 @@ mod tests {
         let mut planner = UsageAlertPlanner::default();
         let settings = AlertSettings { enabled: true, warn_percent: 80, critical_percent: 95, reset_alerts: false };
         let reset = now() + 2 * HOUR;
-        let at = |percent: f64| snapshot(ProviderId::Claude, "Claude", vec![UsageWindow::new("five_hour", "5시간", percent, Some(reset))]);
+        let at = |percent: f64| snapshot(ProviderId::Claude, "Claude", vec![UsageWindow::new("five_hour", TitlePart::Hours(5), percent, Some(reset))]);
 
         let warn = planner.handle(&at(85.0), settings, now());
         assert_eq!(warn.len(), 1);
@@ -152,7 +156,7 @@ mod tests {
     #[test]
     fn alerts_can_be_turned_off() {
         let mut planner = UsageAlertPlanner::default();
-        let snapshot = snapshot(ProviderId::Codex, "Codex", vec![UsageWindow::new("w", "주간", 99.0, None)]);
+        let snapshot = snapshot(ProviderId::Codex, "Codex", vec![UsageWindow::new("w", TitlePart::Weekly, 99.0, None)]);
         let off = AlertSettings { enabled: false, warn_percent: 80, critical_percent: 95, reset_alerts: true };
         assert!(planner.handle(&snapshot, off, now()).is_empty());
         let on = AlertSettings { enabled: true, reset_alerts: false, ..off };
@@ -167,12 +171,40 @@ mod tests {
         let snapshot = snapshot(
             ProviderId::Gemini,
             "Antigravity",
-            vec![UsageWindow::new("g", "Gemini · 주간", 93.0, None), UsageWindow::new("c", "Claude·GPT · 주간", 96.0, None)],
+            vec![
+                UsageWindow::new("g", [TitlePart::Name("Gemini".into()), TitlePart::Weekly], 93.0, None),
+                UsageWindow::new("c", [TitlePart::Name("Claude·GPT".into()), TitlePart::Weekly], 96.0, None),
+            ],
         );
         let settings = AlertSettings { enabled: true, warn_percent: 80, critical_percent: 95, reset_alerts: false };
         let alerts = planner.handle(&snapshot, settings, now());
         assert_eq!(titles(&alerts), ["Antigravity Gemini · 주간 한도 93%", "Antigravity Claude·GPT · 주간 한도 96%"]);
         let cli = self::snapshot(ProviderId::Gemini, "Gemini CLI", vec![UsageWindow::new("p", "gemini-2.5-pro", 90.0, None)]);
         assert_eq!(service_name(&cli), "Gemini CLI", "Gemini CLI에서 읽었으면 그 이름");
+    }
+
+    #[test]
+    fn alerts_are_written_in_the_language() {
+        let settings = AlertSettings { enabled: true, warn_percent: 80, critical_percent: 95, reset_alerts: true };
+        let snapshot = snapshot(
+            ProviderId::Codex,
+            "Codex",
+            vec![UsageWindow::new("a", TitlePart::Hours(5), 82.0, Some(now() + 90 * 60_000)), UsageWindow::new("b", TitlePart::Limit, 96.0, None)],
+        );
+        let alerts = |lang| {
+            with_lang(lang, || UsageAlertPlanner::default().handle(&snapshot, settings, now()).into_iter().map(|a| (a.title, a.body)).collect::<Vec<_>>())
+        };
+        let expected = |pairs: [(&str, &str); 2]| pairs.map(|(title, body)| (title.to_owned(), body.to_owned()));
+        // 길이를 모르는 한도는 "한도"가 두 번 나오지 않는다
+        assert_eq!(
+            alerts(Lang::Ko),
+            expected([("Codex 5시간 한도 82%", "1시간 30분 후 리셋돼요."), ("Codex 한도 96%", "남은 한도를 확인해 주세요.")])
+        );
+        assert_eq!(
+            alerts(Lang::En),
+            expected([("Codex 5-hour limit: 82% used", "Resets in 1 hr 30 min."), ("Codex limit: 96% used", "Check how much you have left.")])
+        );
+        assert_eq!(alerts(Lang::Ja)[0], ("Codex 5時間の上限を82%使用".to_owned(), "1時間30分後にリセットされます。".to_owned()));
+        assert_eq!(alerts(Lang::Zh)[0], ("Codex 5 小时：限额已用 82%".to_owned(), "将在 1 小时 30 分钟后重置。".to_owned()));
     }
 }

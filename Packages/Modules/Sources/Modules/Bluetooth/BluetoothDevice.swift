@@ -8,9 +8,10 @@ public struct BluetoothDeviceInfo: Sendable, Equatable, Identifiable {
     public var symbol: String
     public var battery: BatteryLevels
 
-    /// 미니 알림용 짧은 이름: "홍길동의 AirPods Pro"·"Kim's AirPods" → "AirPods Pro"·"AirPods"
+    /// 미니 알림용 짧은 이름: "홍길동의 AirPods Pro"·"Kim's AirPods"·"太郎のAirPods" → "AirPods Pro"·"AirPods"·"AirPods"
+    /// (기기 이름은 만든 사람이 쓰던 언어로 되어 있어서 앱 언어와 상관없이 모두 본다)
     public var shortName: String {
-        for marker in ["의 ", "’s ", "'s "] {
+        for marker in ["의 ", "’s ", "'s ", "の", "的"] { // 번역 안 함
             if let range = name.range(of: marker, options: .backwards) {
                 let rest = name[range.upperBound...].trimmingCharacters(in: .whitespaces)
                 if !rest.isEmpty { return rest }
@@ -60,7 +61,11 @@ public struct BatteryLevels: Sendable, Equatable {
     /// 펼친 화면용 자세한 글: "왼쪽 80% · 오른쪽 85% · 케이스 60%"
     public var detail: String? {
         if let single { return "\(single)%" }
-        let parts = [left.map { "왼쪽 \($0)%" }, right.map { "오른쪽 \($0)%" }, caseLevel.map { "케이스 \($0)%" }].compactMap { $0 }
+        let parts = [
+            left.map { String(localized: "왼쪽 \($0)%") },
+            right.map { String(localized: "오른쪽 \($0)%") },
+            caseLevel.map { String(localized: "케이스 \($0)%") },
+        ].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

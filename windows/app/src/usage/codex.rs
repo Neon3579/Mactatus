@@ -9,6 +9,7 @@
 use std::time::{Duration, Instant};
 
 use mactatus_core::json::Json;
+use mactatus_core::msg;
 use mactatus_core::paths;
 use mactatus_core::usage::codex as parser;
 use mactatus_core::usage::{UsageIssue, UsageResult};
@@ -38,7 +39,7 @@ pub fn fetch() -> UsageResult {
     }
     match rate_limits(Duration::from_secs(20)) {
         Ok(result) => parser::from_app_server(&result, now()),
-        Err(_) if auth.is_none() => Err(UsageIssue::not_configured("Codex에 로그인돼 있지 않아요.")),
+        Err(_) if auth.is_none() => Err(UsageIssue::not_configured(msg!("Codex에 로그인돼 있지 않아요."))),
         // 두 경로 모두 실패하면 처음 경로의 이유(대개 네트워크)를 보여준다
         Err(issue) => Err(api_issue.unwrap_or(issue)),
     }
@@ -46,10 +47,10 @@ pub fn fetch() -> UsageResult {
 
 /// `initialize` → `account/rateLimits/read` 응답의 `result`.
 fn rate_limits(timeout: Duration) -> Result<Json, UsageIssue> {
-    let codex = process::find("codex", &[paths::roaming_app_data().join("npm")]).ok_or_else(|| UsageIssue::not_configured("codex를 찾지 못했어요."))?;
+    let codex = process::find("codex", &[paths::roaming_app_data().join("npm")]).ok_or_else(|| UsageIssue::not_configured(msg!("codex를 찾지 못했어요.")))?;
     let mut session =
-        process::Session::start(&codex, &["-s", "read-only", "-a", "never", "app-server"]).ok_or_else(|| UsageIssue::failed("codex를 실행하지 못했어요."))?;
-    let no_answer = || UsageIssue::failed("codex가 사용량을 돌려주지 않았어요.");
+        process::Session::start(&codex, &["-s", "read-only", "-a", "never", "app-server"]).ok_or_else(|| UsageIssue::failed(msg!("codex를 실행하지 못했어요.")))?;
+    let no_answer = || UsageIssue::failed(msg!("codex가 사용량을 돌려주지 않았어요."));
     let messages = [
         concat!(r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"mactatus","version":""#, env!("CARGO_PKG_VERSION"), r#""}}}"#),
         r#"{"method":"initialized"}"#,
@@ -71,8 +72,10 @@ fn rate_limits(timeout: Duration) -> Result<Json, UsageIssue> {
         if result.is_object() {
             return Ok(result.clone());
         }
-        let error = message.path(&["error", "message"]).str().unwrap_or("알 수 없는 오류");
-        return Err(UsageIssue::failed(format!("codex 응답 오류: {error}")));
+        return Err(match message.path(&["error", "message"]).str() {
+            Some(error) => UsageIssue::failed(msg!("codex 응답 오류: {error}", error)),
+            None => no_answer(),
+        });
     }
     Err(no_answer())
 }

@@ -18,12 +18,12 @@ final class LoginItem {
             }
             message = nil
         } catch {
-            message = "설정하지 못했어요: \(error.localizedDescription)"
+            message = String(localized: "설정하지 못했어요: \(error.localizedDescription)")
         }
         let status = SMAppService.mainApp.status
         isEnabled = status == .enabled
         if status == .requiresApproval {
-            message = "시스템 설정 → 일반 → 로그인 항목에서 Mactatus를 허용해 주세요."
+            message = String(localized: "시스템 설정 → 일반 → 로그인 항목에서 Mactatus를 허용해 주세요.")
         }
     }
 }

@@ -2,7 +2,7 @@
 //! 목록은 이 PC(`%LOCALAPPDATA%\Mactatus\Tray`)에만 저장한다. 설정에 따라 복사본을 만들고, 정한 시간이 지나면 비운다.
 
 use mactatus_core::island::tray::{self, TrayDisk, TrayItem};
-use mactatus_core::{fmt, log, time};
+use mactatus_core::{fmt, log, t, time};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
@@ -33,7 +33,7 @@ impl Tray {
 
     /// 스냅숏용 예시(목록을 저장하지 않는다).
     pub fn sample(post: Post, now: i64) -> Tray {
-        let names = ["보고서 초안.docx", "예산 2027.xlsx", "로고.png", "발표 자료.pptx", "notes.txt"];
+        let names = [t!("보고서 초안.docx"), t!("예산 2027.xlsx"), t!("로고.png"), t!("발표 자료.pptx"), "notes.txt"];
         let items = names
             .iter()
             .map(|name| TrayItem { id: mactatus_core::uuid::Uuid::new_v4(), path: format!("C:\\Sample\\{name}"), is_copy: false, added_at: now })
@@ -75,7 +75,7 @@ impl Tray {
         for item in replaced.iter().filter(|item| !self.items.contains(item)) {
             self.disk.discard(item);
         }
-        let label = format!("{}개 담음", added.len());
+        let label = t!("{count}개 담음", count = added.len());
         signals.push(Signal::Flash(Flash { icon: FlashIcon::Glyph(GLYPH, Tint::Primary), title: label, detail: None, level: None, tab: Some(Tab::FileTray), duration_ms: 2_000 }));
         signals.push(Signal::Changed);
     }

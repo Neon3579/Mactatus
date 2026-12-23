@@ -10,6 +10,9 @@ pub mod local_usage;
 pub mod net;
 pub mod store;
 
+use crate::i18n::Message;
+use crate::t;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ProviderId {
     Claude,
@@ -43,11 +46,79 @@ impl ProviderId {
     }
 }
 
+/// 한도 창 이름의 한 조각. 글자는 보여줄 때 만들어서 언어를 바꾸면 함께 바뀐다.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TitlePart {
+    /// 번역하지 않는 이름(모델 이름 등)
+    Name(String),
+    Hours(i64),
+    Days(i64),
+    Weekly,
+    /// 길이를 모르는 한도
+    Limit,
+    /// 이름을 모르는 모델
+    Model,
+}
+
+impl std::fmt::Display for TitlePart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TitlePart::Name(name) => f.write_str(name),
+            TitlePart::Hours(hours) => f.write_str(&t!("{hours}시간" @ "한도 길이", hours)),
+            TitlePart::Days(1) => f.write_str(t!("하루")),
+            TitlePart::Days(days) => f.write_str(&t!("{days}일" @ "한도 길이", days)),
+            TitlePart::Weekly => f.write_str(t!("주간")),
+            TitlePart::Limit => f.write_str(t!("한도")),
+            TitlePart::Model => f.write_str(t!("모델")),
+        }
+    }
+}
+
+/// 한도 창의 이름: 길이와 모델 이름("주간 · Opus", "Gemini · 5시간").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowTitle(Vec<TitlePart>);
+
+impl WindowTitle {
+    pub fn parts(&self) -> &[TitlePart] {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for WindowTitle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, part) in self.0.iter().enumerate() {
+            if index > 0 {
+                f.write_str(" · ")?;
+            }
+            std::fmt::Display::fmt(part, f)?;
+        }
+        Ok(())
+    }
+}
+
+impl From<TitlePart> for WindowTitle {
+    fn from(part: TitlePart) -> WindowTitle {
+        WindowTitle(vec![part])
+    }
+}
+
+impl From<[TitlePart; 2]> for WindowTitle {
+    fn from(parts: [TitlePart; 2]) -> WindowTitle {
+        WindowTitle(parts.into())
+    }
+}
+
+impl From<&str> for WindowTitle {
+    fn from(name: &str) -> WindowTitle {
+        TitlePart::Name(name.to_owned()).into()
+    }
+}
+
 /// 한도 창 하나(예: 5시간 세션, 주간). 사용한 비율은 0~100으로 자른다.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UsageWindow {
     pub id: String,
-    pub title: String,
+    pub title: WindowTitle,
     pub used_percent: f64,
     /// 리셋 시각(UTC 밀리초)
     pub resets_at: Option<i64>,
@@ -63,14 +134,14 @@ impl UsageWindow {
     // 공급자마다 ID가 다르고 Codex의 primary도 기간이 바뀔 수 있다.
     // 파서가 표준화한 기간만 사용한다(모델 이름은 앞이나 뒤에 붙는다).
     pub fn period(&self) -> Option<LimitPeriod> {
-        self.title.split('·').find_map(|part| match part.trim() {
-            "5시간" => Some(LimitPeriod::FiveHours),
-            "주간" => Some(LimitPeriod::Weekly),
+        self.title.parts().iter().find_map(|part| match part {
+            TitlePart::Hours(5) => Some(LimitPeriod::FiveHours),
+            TitlePart::Weekly => Some(LimitPeriod::Weekly),
             _ => None,
         })
     }
 
-    pub fn new(id: impl Into<String>, title: impl Into<String>, used_percent: f64, resets_at: Option<i64>) -> UsageWindow {
+    pub fn new(id: impl Into<String>, title: impl Into<WindowTitle>, used_percent: f64, resets_at: Option<i64>) -> UsageWindow {
         let used_percent = if used_percent.is_nan() { 0.0 } else { used_percent.clamp(0.0, 100.0) };
         UsageWindow { id: id.into(), title: title.into(), used_percent, resets_at }
     }
@@ -83,7 +154,7 @@ pub struct UsageSnapshot {
     pub source: String,
     pub plan: Option<String>,
     pub windows: Vec<UsageWindow>,
-    pub notes: Vec<String>,
+    pub notes: Vec<Message>,
     pub fetched_at: i64,
 }
 
@@ -101,7 +172,7 @@ impl UsageSnapshot {
             })
     }
 
-    pub fn adding_notes(mut self, notes: impl IntoIterator<Item = String>) -> UsageSnapshot {
+    pub fn adding_notes(mut self, notes: impl IntoIterator<Item = Message>) -> UsageSnapshot {
         self.notes.extend(notes);
         self
     }
@@ -125,38 +196,38 @@ pub enum IssueKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsageIssue {
     pub kind: IssueKind,
-    pub message: String,
+    pub message: Message,
 }
 
 impl UsageIssue {
-    pub fn new(kind: IssueKind, message: impl Into<String>) -> UsageIssue {
+    pub fn new(kind: IssueKind, message: impl Into<Message>) -> UsageIssue {
         UsageIssue { kind, message: message.into() }
     }
 
-    pub fn failed(message: impl Into<String>) -> UsageIssue {
+    pub fn failed(message: impl Into<Message>) -> UsageIssue {
         UsageIssue::new(IssueKind::Failed, message)
     }
 
-    pub fn network(message: impl Into<String>) -> UsageIssue {
+    pub fn network(message: impl Into<Message>) -> UsageIssue {
         UsageIssue::new(IssueKind::Network, message)
     }
 
-    pub fn needs_action(message: impl Into<String>) -> UsageIssue {
+    pub fn needs_action(message: impl Into<Message>) -> UsageIssue {
         UsageIssue::new(IssueKind::NeedsAction, message)
     }
 
-    pub fn not_configured(message: impl Into<String>) -> UsageIssue {
+    pub fn not_configured(message: impl Into<Message>) -> UsageIssue {
         UsageIssue::new(IssueKind::NotConfigured, message)
     }
 
-    pub fn unsupported(message: impl Into<String>) -> UsageIssue {
+    pub fn unsupported(message: impl Into<Message>) -> UsageIssue {
         UsageIssue::new(IssueKind::Unsupported, message)
     }
 }
 
 impl std::fmt::Display for UsageIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
+        std::fmt::Display::fmt(&self.message, f)
     }
 }
 
@@ -177,12 +248,29 @@ pub struct ProviderState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{Lang, with_lang};
 
     #[test]
     fn window_clamps_percent() {
         assert_eq!(UsageWindow::new("a", "a", 130.0, None).used_percent, 100.0);
         assert_eq!(UsageWindow::new("a", "a", f64::NAN, None).used_percent, 0.0);
         assert_eq!(UsageWindow::new("a", "a", -3.0, None).used_percent, 0.0);
+    }
+
+    #[test]
+    fn titles_follow_the_language() {
+        let weekly = UsageWindow::new("w", [TitlePart::Weekly, TitlePart::Name("Opus".into())], 0.0, None);
+        let session = UsageWindow::new("s", [TitlePart::Name("Gemini".into()), TitlePart::Hours(5)], 0.0, None);
+        let month = UsageWindow::new("m", TitlePart::Days(30), 0.0, None);
+        let titles = |lang| with_lang(lang, || [&weekly, &session, &month].map(|window| window.title.to_string()));
+        assert_eq!(titles(Lang::Ko), ["주간 · Opus", "Gemini · 5시간", "30일"]);
+        assert_eq!(titles(Lang::En), ["Weekly · Opus", "Gemini · 5-hour", "30-day"]);
+        // 언어가 달라도 같은 기간으로 센다
+        with_lang(Lang::En, || {
+            assert_eq!(weekly.period(), Some(LimitPeriod::Weekly));
+            assert_eq!(session.period(), Some(LimitPeriod::FiveHours));
+            assert_eq!(month.period(), None);
+        });
     }
 
     #[test]

@@ -151,6 +151,13 @@ struct FormatTests {
         #expect(UsageFormat.resetText(nil, now: now) == nil)
     }
 
+    @Test(arguments: [(11550.0, "3시간 12분 후 리셋돼요."), (10800, "3시간 후 리셋돼요."), (300, "5분 후 리셋돼요."),
+                      (172800, "2일 후 리셋돼요."), (60, "곧 리셋돼요."), (-5, "곧 리셋돼요.")])
+    func resetSentences(seconds: Double, sentence: String) {
+        #expect(UsageFormat.resetSentence(now.addingTimeInterval(seconds), now: now) == sentence)
+        #expect(UsageFormat.resetSentence(nil, now: now) == nil)
+    }
+
     @Test func dates() {
         #expect(UsageFormat.parseDate("2026-10-15T04:59:59.805834+00:00") != nil)
         #expect(UsageFormat.parseDate("2026-10-22T00:36:49Z") != nil)

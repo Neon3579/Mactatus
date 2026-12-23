@@ -2,20 +2,30 @@
 //! macOS 27.0.1 · Claude Code 2.1.294에서 확인한 형식을 그대로 쓴다.
 
 use super::format::{parse_date, plan_name};
-use super::{ProviderId, UsageIssue, UsageSnapshot, UsageWindow};
+use super::{ProviderId, TitlePart, UsageIssue, UsageSnapshot, UsageWindow, WindowTitle};
 use crate::json::Json;
+use crate::msg;
 use crate::time::{Civil, DAY, Zone, from_local, to_local};
 
-const LEGACY_WINDOWS: [(&str, &str); 4] = [
-    ("five_hour", "5시간"),
-    ("seven_day", "주간"),
-    ("seven_day_opus", "주간 · Opus"),
-    ("seven_day_sonnet", "주간 · Sonnet"),
+/// 창 이름, 길이, 모델
+const LEGACY_WINDOWS: [(&str, TitlePart, Option<&str>); 4] = [
+    ("five_hour", TitlePart::Hours(5), None),
+    ("seven_day", TitlePart::Weekly, None),
+    ("seven_day_opus", TitlePart::Weekly, Some("Opus")),
+    ("seven_day_sonnet", TitlePart::Weekly, Some("Sonnet")),
 ];
+
+/// "주간" 또는 "주간 · Opus".
+fn title(length: TitlePart, model: Option<&str>) -> WindowTitle {
+    match model.filter(|model| !model.is_empty()) {
+        Some(model) => [length, TitlePart::Name(model.to_owned())].into(),
+        None => length.into(),
+    }
+}
 
 /// 사용량 API 응답 → 스냅숏. `limits[]`가 있으면 그것을, 없으면 `five_hour`/`seven_day`를 쓴다.
 pub fn snapshot(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnapshot, UsageIssue> {
-    let root = Json::parse_object(data).ok_or_else(|| UsageIssue::failed("Claude 응답을 읽지 못했어요."))?;
+    let root = Json::parse_object(data).ok_or_else(|| UsageIssue::failed(msg!("Claude 응답을 읽지 못했어요.")))?;
     let mut windows = Vec::new();
 
     match root["limits"].as_array() {
@@ -24,31 +34,28 @@ pub fn snapshot(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnapsh
                 let Some(percent) = limit["percent"].f64() else { continue };
                 let kind = limit["kind"].str().unwrap_or("limit");
                 let scope = limit["scope"].str();
-                let mut title = match limit["group"].str() {
-                    Some("session") => "5시간".to_owned(),
-                    Some("weekly") => "주간".to_owned(),
-                    _ => kind.to_owned(),
+                let length = match limit["group"].str() {
+                    Some("session") => TitlePart::Hours(5),
+                    Some("weekly") => TitlePart::Weekly,
+                    _ => TitlePart::Name(kind.to_owned()),
                 };
-                if let Some(scope) = scope.filter(|scope| !scope.is_empty()) {
-                    title = format!("{title} · {scope}");
-                }
                 let id = match scope {
                     Some(scope) => format!("{kind}.{scope}"),
                     None => kind.to_owned(),
                 };
-                windows.push(UsageWindow::new(id, title, percent, limit["resets_at"].str().and_then(parse_date)));
+                windows.push(UsageWindow::new(id, title(length, scope), percent, limit["resets_at"].str().and_then(parse_date)));
             }
         }
         _ => {
-            for (key, title) in LEGACY_WINDOWS {
+            for (key, length, model) in LEGACY_WINDOWS {
                 let window = &root[key];
                 let Some(used) = window["utilization"].f64().filter(|_| window.is_object()) else { continue };
-                windows.push(UsageWindow::new(key, title, used, window["resets_at"].str().and_then(parse_date)));
+                windows.push(UsageWindow::new(key, title(length, model), used, window["resets_at"].str().and_then(parse_date)));
             }
         }
     }
     if windows.is_empty() {
-        return Err(UsageIssue::failed("Claude 응답에 한도 정보가 없어요."));
+        return Err(UsageIssue::failed(msg!("Claude 응답에 한도 정보가 없어요.")));
     }
 
     let mut notes = Vec::new();
@@ -62,7 +69,7 @@ pub fn snapshot(data: &[u8], plan: Option<&str>, now: i64) -> Result<UsageSnapsh
         })
         .collect();
     if !parts.is_empty() {
-        notes.push(format!("주간 사용 비중: {}", parts.join(" · ")));
+        notes.push(msg!("주간 사용 비중: {parts}", parts = parts.join(" · ")));
     }
     Ok(UsageSnapshot {
         provider: ProviderId::Claude,
@@ -96,22 +103,19 @@ pub fn snapshot_from_cli_text(text: &str, plan: Option<&str>, now: i64, zones: &
         from = start + limit.length;
         let Ok(percent) = limit.percent.parse::<f64>() else { continue };
         let scope = limit.scope.filter(|scope| *scope != "all models");
-        let mut title = if limit.kind == "session" { "5시간".to_owned() } else { "주간".to_owned() };
-        if let Some(scope) = scope {
-            title = format!("{title} · {scope}");
-        }
+        let length = if limit.kind == "session" { TitlePart::Hours(5) } else { TitlePart::Weekly };
         let reset = limit.reset.and_then(|raw| parse_cli_reset(raw, now, zones));
-        windows.push(UsageWindow::new(format!("cli.{}.{}", limit.kind, scope.unwrap_or("all")), title, percent, reset));
+        windows.push(UsageWindow::new(format!("cli.{}.{}", limit.kind, scope.unwrap_or("all")), title(length, scope), percent, reset));
     }
     if windows.is_empty() {
-        return Err(UsageIssue::failed("claude /usage 출력에서 한도를 찾지 못했어요."));
+        return Err(UsageIssue::failed(msg!("claude /usage 출력에서 한도를 찾지 못했어요.")));
     }
     Ok(UsageSnapshot {
         provider: ProviderId::Claude,
         source: "Claude Code".into(),
         plan: plan.map(str::to_owned),
         windows,
-        notes: vec!["claude /usage 기준".into()],
+        notes: vec![msg!("claude /usage 기준")],
         fetched_at: now,
     })
 }
@@ -319,8 +323,8 @@ mod tests {
         }
     }
 
-    fn titles(snapshot: &UsageSnapshot) -> Vec<&str> {
-        snapshot.windows.iter().map(|w| w.title.as_str()).collect()
+    fn titles(snapshot: &UsageSnapshot) -> Vec<String> {
+        snapshot.windows.iter().map(|w| w.title.to_string()).collect()
     }
 
     fn percents(snapshot: &UsageSnapshot) -> Vec<f64> {
@@ -334,8 +338,8 @@ mod tests {
         assert_eq!(percents(&snapshot), [21.0, 4.0]);
         let reset = snapshot.windows[0].resets_at.unwrap();
         assert!((reset - date("2026-10-15T05:00:00Z")).abs() < 1000, "리셋 시각");
-        assert_eq!(snapshot.notes, ["주간 사용 비중: Claude Code 79% · Cowork 21%"]);
-        assert_eq!(snapshot.most_constrained().map(|w| w.title.as_str()), Some("5시간"));
+        assert_eq!(snapshot.notes, [msg!("주간 사용 비중: {parts}", parts = "Claude Code 79% · Cowork 21%")]);
+        assert_eq!(snapshot.most_constrained().map(|w| w.title.to_string()).as_deref(), Some("5시간"));
         assert_eq!(snapshot.plan.as_deref(), Some("Pro"));
     }
 

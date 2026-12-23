@@ -85,7 +85,7 @@ actor MenuBarScanner {
                 }
                 let item = MenuBarItem(
                     key: "\(bundle ?? app.localizedName ?? "pid\(pid)")#\(index)",
-                    pid: pid, bundleID: bundle, appName: app.localizedName ?? "앱",
+                    pid: pid, bundleID: bundle, appName: app.localizedName ?? String(localized: "앱"),
                     title: label, index: index, frame: frame, isHidden: false,
                     isOwn: pid == me, isSystem: bundle.map(MenuBarItem.systemBundles.contains) ?? false)
                 raw.append((item, frame))

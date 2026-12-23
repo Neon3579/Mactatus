@@ -9,7 +9,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use mactatus_core::log;
+use mactatus_core::{log, t};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, S_OK, WPARAM};
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Vtbl};
 use windows::Win32::Media::Audio::{
@@ -97,7 +97,7 @@ impl Status {
         signals.push(Signal::Flash(Flash {
             icon: FlashIcon::Text("⇪".into(), tint),
             title: "Caps Lock".into(),
-            detail: Some(if on { "켬" } else { "끔" }.into()),
+            detail: Some(if on { t!("켬") } else { t!("끔") }.into()),
             level: None,
             tab: None,
             duration_ms: SHORT_MS,
@@ -115,7 +115,7 @@ impl Status {
         let charging = power.ACLineStatus == 1;
         signals.push(Signal::Flash(Flash {
             icon: FlashIcon::Glyph(if charging { GLYPH_CHARGING } else { GLYPH_BATTERY }, if charging { Tint::Success } else { Tint::Primary }),
-            title: if charging { "충전 중" } else { "배터리 사용" }.into(),
+            title: if charging { t!("충전 중") } else { t!("배터리 사용") }.into(),
             detail: (power.BatteryLifePercent <= 100).then(|| format!("{}%", power.BatteryLifePercent)),
             level: None,
             tab: None,
@@ -136,8 +136,8 @@ impl Status {
         }
         signals.push(Signal::Flash(Flash {
             icon: FlashIcon::Glyph(GLYPH_LEAF, if on { Tint::Caution } else { Tint::Primary }),
-            title: "에너지 절약".into(),
-            detail: Some(if on { "켬" } else { "끔" }.into()),
+            title: t!("에너지 절약").into(),
+            detail: Some(if on { t!("켬") } else { t!("끔") }.into()),
             level: None,
             tab: None,
             duration_ms: LONG_MS,
@@ -167,7 +167,7 @@ impl Status {
         signals.push(Signal::Flash(Flash {
             icon: FlashIcon::Glyph(glyph, Tint::Primary),
             title: String::new(),
-            detail: Some(if muted { "음소거".into() } else { format!("{}", (level * 100.0).round() as i32) }),
+            detail: Some(if muted { t!("음소거").into() } else { format!("{}", (level * 100.0).round() as i32) }),
             level: Some(if silent { 0.0 } else { f64::from(level) }),
             tab: None,
             duration_ms: SHORT_MS,

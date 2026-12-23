@@ -22,11 +22,14 @@ final class OnboardingWindow {
 
     static var needsShowing: Bool { UserDefaults.standard.integer(forKey: key) < version }
 
+    /// 스냅샷 확인용
+    var preview: some View { OnboardingView(drawer: drawer, loginItem: loginItem, onFinish: {}) }
+
     func show() {
         if window == nil {
             let view = OnboardingView(drawer: drawer, loginItem: loginItem) { [weak self] in self?.finish() }
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "Mactatus 시작하기"
+            window.title = String(localized: "Mactatus 시작하기")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()
@@ -110,7 +113,7 @@ private struct OnboardingView: View {
         }
     }
 
-    private func step(_ symbol: String, _ title: String, _ detail: String, done: Bool?, action: String?,
+    private func step(_ symbol: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey, done: Bool?, action: LocalizedStringKey?,
                       perform: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)

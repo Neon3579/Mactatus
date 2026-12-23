@@ -40,13 +40,13 @@ public struct MenuBarItem: Identifiable, Sendable, Hashable {
         // "Gemini status menu" → "Gemini"
         if text.lowercased().hasSuffix(" status menu") { text = String(text.dropLast(" status menu".count)) }
         if !text.isEmpty, text != "-" { return text }
-        return isSystem ? "시스템" : appName
+        return isSystem ? String(localized: "시스템") : appName
     }
 
     /// 제목이 없거나 내부 이름만 있는 시스템 아이콘의 보기 좋은 이름.
     static let knownNames = [
-        "com.apple.TextInputMenuAgent": "입력 소스",
-        "com.apple.weather.menu": "날씨",
+        "com.apple.TextInputMenuAgent": String(localized: "입력 소스"),
+        "com.apple.weather.menu": String(localized: "날씨"),
     ]
 
     static let systemBundles: Set<String> = ["com.apple.MenuBarAgent", "com.apple.systemuiserver", "com.apple.controlcenter"]

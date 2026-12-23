@@ -1,41 +1,42 @@
 //! 사용량 표기(macOS 버전 UsageFormat과 같은 문구).
 
+use super::TitlePart;
 use crate::fmt::{fixed, round_away};
-use crate::time::{Civil, MINUTE, SECOND};
+use crate::t;
+use crate::time::{Civil, MINUTE, SECOND, duration_text};
 
-/// 한도 창 길이(초) → "5시간", "주간", "30일".
-pub fn window_title(seconds: f64) -> String {
+/// 한도 창 길이(초) → 5시간, 주간, 30일.
+pub fn window_length(seconds: f64) -> TitlePart {
     let hours = seconds / 3600.0;
     if (167.0..=169.0).contains(&hours) {
-        return "주간".into();
-    }
-    if hours < 24.0 {
-        return format!("{}시간", round_away(hours));
-    }
-    match round_away(hours / 24.0) {
-        1 => "하루".into(),
-        days => format!("{days}일"),
+        TitlePart::Weekly
+    } else if hours < 24.0 {
+        TitlePart::Hours(round_away(hours))
+    } else {
+        TitlePart::Days(round_away(hours / 24.0))
     }
 }
 
-/// "3시간 12분 후 리셋", "2일 4시간 후 리셋", "곧 리셋".
+/// 카드에 쓰는 말: "3시간 12분 후 리셋", "2일 4시간 후 리셋", "곧 리셋".
 pub fn reset_text(date: Option<i64>, now: i64) -> Option<String> {
-    let seconds = (date? - now) / SECOND;
-    if seconds <= 60 {
-        return Some("곧 리셋".into());
-    }
-    let minutes = seconds / 60;
-    let days = minutes / 1440;
-    let hours = minutes % 1440 / 60;
-    let mins = minutes % 60;
-    let text = if days > 0 {
-        if hours > 0 { format!("{days}일 {hours}시간") } else { format!("{days}일") }
-    } else if hours > 0 {
-        if mins > 0 { format!("{hours}시간 {mins}분") } else { format!("{hours}시간") }
-    } else {
-        format!("{mins}분")
-    };
-    Some(format!("{text} 후 리셋"))
+    Some(match time_until(date?, now) {
+        Some(time) => t!("{time} 후 리셋", time),
+        None => t!("곧 리셋").to_owned(),
+    })
+}
+
+/// 알림에 쓰는 문장: "3시간 12분 후 리셋돼요.", "곧 리셋돼요."
+pub fn reset_sentence(date: Option<i64>, now: i64) -> Option<String> {
+    Some(match time_until(date?, now) {
+        Some(time) => t!("{time} 후 리셋돼요.", time),
+        None => t!("곧 리셋돼요.").to_owned(),
+    })
+}
+
+/// 남은 시간. 1분이 안 남았으면 `None`.
+fn time_until(date: i64, now: i64) -> Option<String> {
+    let seconds = (date - now) / SECOND;
+    (seconds > 60).then(|| duration_text(seconds / 60))
 }
 
 /// 1234567 → "1.2M", 12345 → "12K", 1234 → "1.2K".
@@ -124,11 +125,11 @@ mod tests {
     use crate::testing::now;
 
     #[test]
-    fn window_titles() {
-        assert_eq!(window_title(18000.0), "5시간");
-        assert_eq!(window_title(604_800.0), "주간");
-        assert_eq!(window_title(2_592_000.0), "30일");
-        assert_eq!(window_title(86400.0), "하루");
+    fn window_lengths() {
+        assert_eq!(window_length(18000.0), TitlePart::Hours(5));
+        assert_eq!(window_length(604_800.0), TitlePart::Weekly);
+        assert_eq!(window_length(2_592_000.0), TitlePart::Days(30));
+        assert_eq!(window_length(86400.0).to_string(), "하루");
     }
 
     #[test]
@@ -138,6 +139,8 @@ mod tests {
         assert_eq!(reset_text(Some(now + (2 * 86400 + 4 * 3600) * 1000), now).as_deref(), Some("2일 4시간 후 리셋"));
         assert_eq!(reset_text(Some(now + 30_000), now).as_deref(), Some("곧 리셋"));
         assert_eq!(reset_text(None, now), None);
+        assert_eq!(reset_sentence(Some(now + 5 * 3600 * 1000), now).as_deref(), Some("5시간 후 리셋돼요."));
+        assert_eq!(reset_sentence(Some(now), now).as_deref(), Some("곧 리셋돼요."));
     }
 
     #[test]

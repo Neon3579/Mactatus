@@ -115,7 +115,7 @@ mod tests {
             provider: id,
             source: id.display_name().into(),
             plan: None,
-            windows: percents.iter().enumerate().map(|(i, p)| UsageWindow::new(format!("w{i}"), format!("창{i}"), *p, None)).collect(),
+            windows: percents.iter().enumerate().map(|(i, p)| UsageWindow::new(format!("w{i}"), format!("창{i}").as_str(), *p, None)).collect(),
             notes: vec![],
             fetched_at: now(),
         }

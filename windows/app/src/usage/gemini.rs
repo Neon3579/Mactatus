@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use mactatus_core::json::Json;
+use mactatus_core::msg;
 use mactatus_core::paths;
 use mactatus_core::time::{HOUR, MINUTE};
 use mactatus_core::usage::gemini as parser;
@@ -46,13 +47,13 @@ impl Gemini {
 
     fn cli_quota(&mut self) -> UsageResult {
         let home = paths::gemini_home();
-        let not_logged_in = || UsageIssue::not_configured("Gemini CLI에 로그인돼 있지 않아요.");
+        let not_logged_in = || UsageIssue::not_configured(msg!("Gemini CLI에 로그인돼 있지 않아요."));
         let credentials = paths::read_file(&home.join("oauth_creds.json")).and_then(|data| Json::parse_object(&data)).ok_or_else(not_logged_in)?;
         let mut token = credentials["access_token"].str().filter(|token| !token.is_empty()).ok_or_else(not_logged_in)?.to_owned();
         if let Some(settings) = paths::read_file(&home.join("settings.json")).and_then(|data| Json::parse_object(&data)) {
             let auth = settings.path(&["security", "auth", "selectedType"]).str().or_else(|| settings["selectedAuthType"].str());
             if auth.is_some_and(|auth| auth != "oauth-personal") {
-                return Err(UsageIssue::not_configured("Gemini CLI가 API 키 방식이에요."));
+                return Err(UsageIssue::not_configured(msg!("Gemini CLI가 API 키 방식이에요.")));
             }
         }
         let expiry = format::epoch_date(credentials["expiry_date"].f64());
@@ -65,7 +66,7 @@ impl Gemini {
         let assist = http::post_json(&format!("{BASE}:loadCodeAssist"), &headers, r#"{"metadata":{"ideType":"GEMINI_CLI","pluginType":"GEMINI"}}"#)?;
         let assist = Json::parse_object(&assist.body).unwrap_or_else(|| Json::object(Vec::<(String, Json)>::new()));
         if parser::is_unsupported(&assist) {
-            return Err(UsageIssue::unsupported("Gemini CLI 개인 무료 등급은 지원이 종료됐어요."));
+            return Err(UsageIssue::unsupported(msg!("Gemini CLI 개인 무료 등급은 지원이 종료됐어요.")));
         }
 
         let project = assist["cloudaicompanionProject"].str().or_else(|| assist.path(&["cloudaicompanionProject", "id"]).str());
@@ -75,10 +76,10 @@ impl Gemini {
         };
         let quota = http::post_json(&format!("{BASE}:retrieveUserQuota"), &headers, &body)?;
         if quota.status == 403 {
-            return Err(UsageIssue::unsupported("Gemini CLI 할당량을 볼 수 있는 구독이 없어요."));
+            return Err(UsageIssue::unsupported(msg!("Gemini CLI 할당량을 볼 수 있는 구독이 없어요.")));
         }
         if quota.status != 200 {
-            return Err(UsageIssue::failed(format!("Gemini 할당량 API 오류(HTTP {})", quota.status)));
+            return Err(UsageIssue::failed(msg!("Gemini 할당량 API 오류(HTTP {status})", status = quota.status)));
         }
         let tier = assist.path(&["paidTier", "name"]).str().or_else(|| assist.path(&["currentTier", "name"]).str());
         parser::from_quota(&quota.body, tier, now())
@@ -86,7 +87,7 @@ impl Gemini {
 
     /// Google refresh token은 갱신해도 바뀌지 않으므로 메모리에서만 갱신한다(파일에 쓰지 않음).
     fn refresh(&mut self, refresh_token: Option<&str>) -> Result<String, UsageIssue> {
-        let expired = || UsageIssue::needs_action("Gemini CLI 토큰이 만료됐어요. 터미널에서 gemini를 한 번 실행해 주세요.");
+        let expired = || UsageIssue::needs_action(msg!("Gemini CLI 토큰이 만료됐어요. 터미널에서 gemini를 한 번 실행해 주세요."));
         let refresh_token = refresh_token.filter(|token| !token.is_empty()).ok_or_else(expired)?;
         let (id, secret) = self.oauth_client().ok_or_else(expired)?;
         let form = net::form_body(&[("client_id", &id), ("client_secret", &secret), ("refresh_token", refresh_token), ("grant_type", "refresh_token")]);
@@ -95,7 +96,7 @@ impl Gemini {
             .filter(|response| response.status == 200)
             .and_then(|response| Json::parse_object(&response.body))
             .and_then(|root| root["access_token"].str().filter(|token| !token.is_empty()).map(str::to_owned))
-            .ok_or_else(|| UsageIssue::needs_action("Gemini CLI 토큰을 갱신하지 못했어요. 터미널에서 gemini를 한 번 실행해 주세요."))
+            .ok_or_else(|| UsageIssue::needs_action(msg!("Gemini CLI 토큰을 갱신하지 못했어요. 터미널에서 gemini를 한 번 실행해 주세요.")))
     }
 
     /// 설치된 Gemini CLI 패키지에서 OAuth 클라이언트 ID·시크릿(공개 값)을 읽는다.

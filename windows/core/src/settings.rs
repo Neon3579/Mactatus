@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use crate::hotkey::Hotkey;
+use crate::i18n::Lang;
 use crate::json::Json;
+use crate::t;
 use crate::usage::{LimitPeriod, ProviderId};
 use crate::usage::alerts::AlertSettings;
 
@@ -35,6 +37,8 @@ const SYSTEM_ICON_STYLES: [(SystemIconStyle, &str); 3] =
 /// 저장되는 값(macOS 버전과 같은 기본값).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
+    /// 화면 언어. `None`이면 Windows 표시 언어를 따른다
+    pub language: Option<Lang>,
     /// 사용량 조회 주기(분)
     pub refresh_minutes: i32,
     pub alerts_enabled: bool,
@@ -104,6 +108,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
+            language: None,
             refresh_minutes: 3,
             alerts_enabled: true,
             warn_percent: 80,
@@ -155,6 +160,7 @@ impl Default for Settings {
 
 /// 설정 값 하나를 JSON과 오가는 방법. 파일에 쓰는 이름과 순서를 한 곳에 둔다.
 enum Field {
+    Language,
     Int(fn(&mut Settings) -> &mut i32),
     Bool(fn(&mut Settings) -> &mut bool),
     UsageStyle,
@@ -162,7 +168,8 @@ enum Field {
     Hotkey(fn(&mut Settings) -> &mut Hotkey),
 }
 
-const FIELDS: [(&str, Field); 50] = [
+const FIELDS: [(&str, Field); 51] = [
+    ("language", Field::Language),
     ("refreshMinutes", Field::Int(|s| &mut s.refresh_minutes)),
     ("alertsEnabled", Field::Bool(|s| &mut s.alerts_enabled)),
     ("warnPercent", Field::Int(|s| &mut s.warn_percent)),
@@ -215,6 +222,9 @@ const FIELDS: [(&str, Field); 50] = [
     ("statusVolume", Field::Bool(|s| &mut s.status_volume)),
 ];
 
+/// 화면 언어를 정하지 않고 Windows 표시 언어를 따른다는 값.
+const SYSTEM_LANGUAGE: &str = "system";
+
 /// 모양 값: 이름(대소문자 무시) 또는 번호. 번호가 범위를 벗어나면 `Some(None)`(기본값으로 바로잡는다).
 fn style_index(value: &Json, names: &[&str]) -> Option<Option<usize>> {
     match value {
@@ -254,7 +264,7 @@ impl Settings {
         }
         for i in 0..4 {
             let id = self.island_slots[i];
-            if !(1..SUMMARY_LABELS.len() as i32).contains(&id) || self.island_slots[..i].contains(&id) {
+            if !(1..SUMMARY_COUNT as i32).contains(&id) || self.island_slots[..i].contains(&id) {
                 self.island_slots[i] = 0;
             }
         }
@@ -298,6 +308,8 @@ impl Settings {
         for (name, field) in &FIELDS {
             let Some(value) = root.get(name) else { continue };
             match field {
+                // 모르는 언어는 Windows를 따른다(파일 전체를 버리지 않는다)
+                Field::Language => settings.language = value.str().and_then(Lang::from_key),
                 Field::Int(slot) => *slot(&mut settings) = value.i64().filter(|_| matches!(value, Json::Int(_))).and_then(|n| i32::try_from(n).ok())?,
                 Field::Bool(slot) => *slot(&mut settings) = value.bool()?,
                 Field::UsageStyle => {
@@ -320,6 +332,7 @@ impl Settings {
         let mut copy = self.clone();
         let members = FIELDS.iter().map(|(name, field)| {
             let value = match field {
+                Field::Language => Json::from(self.language.map_or(SYSTEM_LANGUAGE, Lang::key)),
                 Field::Int(slot) => Json::from(*slot(&mut copy)),
                 Field::Bool(slot) => Json::from(*slot(&mut copy)),
                 Field::UsageStyle => Json::from(USAGE_ICON_STYLES.iter().find(|(style, _)| *style == self.usage_icon_style).map_or("gauge", |(_, name)| *name)),
@@ -492,6 +505,25 @@ mod tests {
     }
 
     #[test]
+    fn the_language_follows_windows_until_it_is_chosen() {
+        with_folder(|path| {
+            let mut file = SettingsFile::load(&path);
+            assert_eq!(file.get().language, None);
+            for lang in Lang::ALL {
+                assert!(file.update(|s| s.language = Some(lang)).is_some());
+                assert_eq!(SettingsFile::load(&path).get().language, Some(lang));
+            }
+            assert!(std::fs::read_to_string(&path).unwrap().contains("\"language\": \"zh-Hans\""));
+            file.update(|s| s.language = None);
+            assert!(std::fs::read_to_string(&path).unwrap().contains("\"language\": \"system\""));
+            assert_eq!(SettingsFile::load(&path).get().language, None);
+            // 나중 버전이 쓴 언어처럼 모르는 값이어도 다른 설정은 살린다
+            std::fs::write(&path, r#"{"language": "fr", "refreshMinutes": 15}"#).unwrap();
+            assert_eq!((SettingsFile::load(&path).get().language, SettingsFile::load(&path).get().refresh_minutes), (None, 15));
+        });
+    }
+
+    #[test]
     fn out_of_range_values_are_fixed() {
         with_folder(|path| {
             std::fs::write(
@@ -546,8 +578,28 @@ mod tests {
     }
 }
 
-// 설정 파일의 항목 번호와 순서가 같아야 한다.
-pub const SUMMARY_LABELS: [&str; 14] = ["없음", "CPU", "RAM", "GPU", "Claude", "Codex", "Antigravity", "배터리", "시계", "날짜", "VRAM", "디스크", "네트워크", "음악"];
+/// 요약에 넣을 수 있는 항목 수(0번은 없음).
+pub const SUMMARY_COUNT: usize = 14;
+
+/// 요약 항목의 이름. 번호는 설정 파일에 저장하는 번호다.
+pub fn summary_label(id: usize) -> &'static str {
+    match id {
+        1 => "CPU",
+        2 => "RAM",
+        3 => "GPU",
+        4 => "Claude",
+        5 => "Codex",
+        6 => "Antigravity",
+        7 => t!("배터리"),
+        8 => t!("시계"),
+        9 => t!("날짜"),
+        10 => "VRAM",
+        11 => t!("디스크"),
+        12 => t!("네트워크"),
+        13 => t!("음악"),
+        _ => t!("없음"),
+    }
+}
 
 pub fn summary_needs_metrics(slots: [i32; 4]) -> bool {
     slots.iter().any(|id| matches!(id, 1..=3 | 7 | 10..=12))

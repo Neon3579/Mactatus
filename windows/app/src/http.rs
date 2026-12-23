@@ -6,6 +6,7 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use mactatus_core::msg;
 use mactatus_core::usage::UsageIssue;
 use mactatus_core::usage::net::{self, NetError, UrlParts};
 use windows::Win32::NetworkManagement::IpHelper::GetBestInterface;
@@ -45,9 +46,9 @@ pub fn post_form(url: &str, headers: &[(&str, &str)], form: &str) -> Result<Resp
 
 /// 루프백 주소로만 보낸다(자체 서명 인증서를 받아 주고, 프록시를 거치지 않고, 다시 시도하지 않는다).
 pub fn post_local(url: &str, headers: &[(&str, &str)], json: &str) -> Result<Response, UsageIssue> {
-    let parts = net::split_url(url).ok_or_else(|| UsageIssue::failed("요청 주소가 잘못됐어요."))?;
+    let parts = net::split_url(url).ok_or_else(|| UsageIssue::failed(msg!("요청 주소가 잘못됐어요.")))?;
     if !net::is_loopback_host(parts.host) {
-        return Err(UsageIssue::failed("루프백 주소가 아니에요."));
+        return Err(UsageIssue::failed(msg!("루프백 주소가 아니에요.")));
     }
     let session = session(true).ok_or_else(|| UsageIssue::network(net::friendly_message(NetError::Other, parts.host, true)))?;
     send_once(session, "POST", &parts, headers, Some(("application/json", json.as_bytes())), true)
@@ -56,7 +57,7 @@ pub fn post_local(url: &str, headers: &[(&str, &str)], json: &str) -> Result<Res
 
 /// 잠깐 끊긴 경우(시간 초과·주소 찾기·연결)는 2초 뒤 한 번 더 해 본다.
 fn send(method: &str, url: &str, headers: &[(&str, &str)], body: Option<(&str, &[u8])>) -> Result<Response, UsageIssue> {
-    let parts = split_url_secure(url).ok_or_else(|| UsageIssue::failed("요청 주소가 잘못됐어요."))?;
+    let parts = split_url_secure(url).ok_or_else(|| UsageIssue::failed(msg!("요청 주소가 잘못됐어요.")))?;
     let session = session(false).ok_or_else(|| UsageIssue::network(net::friendly_message(NetError::Other, parts.host, is_online())))?;
     let mut attempt = 0;
     loop {

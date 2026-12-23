@@ -10,14 +10,34 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG=${1:-debug}
-swift build -c "$CONFIG" --product Mactatus
-BIN_DIR=$(swift build -c "$CONFIG" --show-bin-path)
+OPTIONS=(-c "$CONFIG")
+# release에서는 컴파일러가 화면 글자를 뽑아 내놓게 해서 번역이 빠졌는지 확인한다.
+# debug는 swift build·swift test와 설정이 다르면 번갈아 쓸 때마다 처음부터 다시 빌드해서 확인하지 않는다
+STRINGS=$PWD/.build/strings
+if [[ "$CONFIG" == release ]]; then
+  # Xcode의 컴파일러에만 있는 옵션이라(swift.org에서 받은 것에는 없음) 쓸 수 있는지 먼저 본다
+  if swiftc -emit-localized-strings -version &>/dev/null; then
+    mkdir -p "$STRINGS"
+    OPTIONS+=(-Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc "$STRINGS")
+  else
+    rm -rf "$STRINGS"
+  fi
+fi
+swift build "${OPTIONS[@]}" --product Mactatus
+BIN_DIR=$(swift build "${OPTIONS[@]}" --show-bin-path)
 
 APP=build/Mactatus.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp "$BIN_DIR/Mactatus" "$APP/Contents/MacOS/Mactatus"
+# 번역(한국어·영어·일본어·중국어 간체)
+for table in Localizable InfoPlist; do
+  xcrun xcstringstool compile "Support/$table.xcstrings" --output-directory "$APP/Contents/Resources"
+done
+if [[ "$CONFIG" == release ]]; then
+  xcrun swift scripts/check-strings.swift "$STRINGS" "$APP"
+fi
 # SwiftPM 리소스 묶음(있을 때만)
 for bundle in "$BIN_DIR"/*.bundle(N); do
   cp -R "$bundle" "$APP/Contents/Resources/"

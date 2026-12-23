@@ -45,7 +45,7 @@ public enum DownloadNames {
 @Observable
 public final class DownloadsModule: NotchModule {
     public let id = "downloads"
-    public let title = "다운로드"
+    public let title = String(localized: "다운로드")
     public let symbol = "arrow.down.circle"
 
     public private(set) var active: [DownloadItem] = []
@@ -65,7 +65,10 @@ public final class DownloadsModule: NotchModule {
         if flash.value != nil { return NotchPriority.alert }
         return active.isEmpty ? nil : NotchPriority.download
     }
-    public var compactWingWidth: CGFloat { flash.value != nil ? 210 : 84 }
+    public var compactWingWidth: CGFloat {
+        if flash.value != nil { return 210 }
+        return overall(active) != nil ? 84 : NotchWing.width(atLeast: 84, icon: 18, text: String(localized: "받는 중"))
+    }
 
     // MARK: - 켜기·끄기
 
@@ -146,7 +149,7 @@ public final class DownloadsModule: NotchModule {
             if let url = progress.downloadURL { box.url = url }
             return DownloadItem(
                 id: "\(key.hashValue)",
-                name: progress.downloadURL.map { DownloadNames.finalURL(for: $0).lastPathComponent } ?? "다운로드",
+                name: progress.downloadURL.map { DownloadNames.finalURL(for: $0).lastPathComponent } ?? String(localized: "download.unnamed", defaultValue: "다운로드"),
                 fraction: fraction,
                 secondsRemaining: progress.estimatedTimeRemaining)
         }
@@ -220,7 +223,6 @@ struct DownloadsCompactLeading: View {
                     Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold))
                 }
                 .frame(width: 18, height: 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 10)
             }
         }
@@ -304,7 +306,7 @@ struct DownloadsExpandedView: View {
         var parts: [String] = []
         if let fraction = item.fraction { parts.append("\(Int((fraction * 100).rounded()))%") }
         if let seconds = item.secondsRemaining, seconds.isFinite, seconds > 0 {
-            parts.append(seconds < 60 ? "\(Int(seconds))초 남음" : "\(Int(seconds / 60))분 남음")
+            parts.append(seconds < 60 ? String(localized: "\(Int(seconds))초 남음") : String(localized: "\(Int(seconds / 60))분 남음"))
         }
         return parts.joined(separator: " · ")
     }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mactatus_core::island::bluetooth::{BluetoothDevice, BluetoothKind, format_address, kind_from, valid_battery};
-use mactatus_core::log;
+use mactatus_core::{log, t};
 use windows::Win32::Devices::Bluetooth::{
     BLUETOOTH_DEVICE_INFO, BLUETOOTH_DEVICE_SEARCH_PARAMS, BLUETOOTH_FIND_RADIO_PARAMS, BluetoothFindDeviceClose, BluetoothFindFirstDevice,
     BluetoothFindFirstRadio, BluetoothFindNextDevice, BluetoothFindRadioClose, BluetoothGetDeviceInfo, GUID_BLUETOOTH_HCI_EVENT,
@@ -94,7 +94,7 @@ impl Bluetooth {
             radio: None,
             notification: None,
             devices: vec![
-                device(1, "홍길동의 Galaxy Buds3 Pro", BluetoothKind::Headphones, Some(80)),
+                device(1, t!("홍길동의 Galaxy Buds3 Pro"), BluetoothKind::Headphones, Some(80)),
                 device(2, "MX Keys", BluetoothKind::Keyboard, Some(15)),
                 device(3, "JBL Flip 6", BluetoothKind::Speaker, None),
             ],
@@ -221,7 +221,7 @@ impl Bluetooth {
                         signals.push(Signal::Flash(flash(&device, true)));
                     }
                 } else if !quiet {
-                    let device = device.unwrap_or_else(|| BluetoothDevice { address, name: "블루투스 기기".into(), kind: BluetoothKind::Other, battery: None });
+                    let device = device.unwrap_or_else(|| BluetoothDevice { address, name: t!("블루투스 기기").into(), kind: BluetoothKind::Other, battery: None });
                     self.last_flash = Some((address, Instant::now()));
                     signals.push(Signal::Flash(flash(&device, connected)));
                 }
@@ -269,8 +269,8 @@ pub fn kind_glyph(kind: BluetoothKind) -> char {
 fn flash(device: &BluetoothDevice, connected: bool) -> Flash {
     let detail = match (connected, device.battery) {
         (true, Some(battery)) => format!("{battery}%"),
-        (true, None) => "연결됨".into(),
-        (false, _) => "연결 끊김".into(),
+        (true, None) => t!("연결됨").into(),
+        (false, _) => t!("연결 끊김").into(),
     };
     Flash {
         icon: FlashIcon::Glyph(kind_glyph(device.kind), if connected { Tint::Primary } else { Tint::Secondary }),

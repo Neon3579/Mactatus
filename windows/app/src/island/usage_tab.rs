@@ -1,9 +1,9 @@
 //! AI 사용량 탭: 서비스별 카드를 가로로 놓는다.
 
 use mactatus_core::fmt::round_away;
-use mactatus_core::time;
 use mactatus_core::usage::alerts::service_name;
-use mactatus_core::usage::{IssueKind, ProviderId, ProviderState, UsageWindow, format};
+use mactatus_core::usage::{IssueKind, ProviderId, ProviderState, TitlePart, UsageWindow, format};
+use mactatus_core::{t, time};
 
 use crate::gfx::{Align, Font, Rect};
 
@@ -23,13 +23,13 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
     let palette = *ui.palette;
     // 제목 줄: AI 사용량 · 업데이트 시각 | 새로 고침
     let refresh = Rect::new(x + width - 32.0, y, 32.0, HEADER_HEIGHT);
-    heading(ui, "AI 사용량", updated_text(data).as_deref(), x, y, refresh.x - x - 8.0, HEADER_HEIGHT);
-    ui.icon_button(refresh, Target::Refresh, GLYPH_REFRESH, 14.0, "지금 새로 고침");
+    heading(ui, t!("AI 사용량"), updated_text(data).as_deref(), x, y, refresh.x - x - 8.0, HEADER_HEIGHT);
+    ui.icon_button(refresh, Target::Refresh, GLYPH_REFRESH, 14.0, t!("지금 새로 고침"));
     let mut bottom = y + HEADER_HEIGHT + 8.0;
 
     let providers = data.usage.visible_providers(|id| data.settings.is_enabled(id));
     if providers.is_empty() {
-        let text = "표시할 서비스가 없어요. 설정에서 서비스를 켜거나 각 CLI에 로그인해 주세요.";
+        let text = t!("표시할 서비스가 없어요. 설정에서 서비스를 켜거나 각 CLI에 로그인해 주세요.");
         let height = ui.paragraph(text, x, bottom + 8.0, width, Font::text(14.0), palette.secondary);
         return bottom + 8.0 + height + 8.0 - y;
     }
@@ -58,14 +58,14 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
 /// "방금 업데이트" · "3분 전 업데이트" · "새로 고치는 중…"(켠 서비스가 없어 물은 적도 없으면 없음)
 fn updated_text(data: &IslandData) -> Option<String> {
     if data.usage.is_refreshing() {
-        return Some("새로 고치는 중…".into());
+        return Some(t!("새로 고치는 중…").into());
     }
     match data.usage.last_refresh() {
         Some(last) => {
             let minutes = (data.now - last) / time::MINUTE;
-            Some(if minutes < 1 { "방금 업데이트".into() } else { format!("{minutes}분 전 업데이트") })
+            Some(if minutes < 1 { t!("방금 업데이트").into() } else { t!("{minutes}분 전 업데이트", minutes) })
         }
-        None => ProviderId::ALL.into_iter().any(|id| data.settings.is_enabled(id)).then(|| "불러오는 중…".into()),
+        None => ProviderId::ALL.into_iter().any(|id| data.settings.is_enabled(id)).then(|| t!("불러오는 중…").into()),
     }
 }
 
@@ -107,7 +107,7 @@ fn card(ui: &mut Ui, data: &IslandData, id: ProviderId, x: f32, y: f32, width: f
         }
         for note in &snapshot.notes {
             cy += 4.0;
-            cy += ui.paragraph(note, left, cy, inner, Font::text(11.0), palette.secondary);
+            cy += ui.paragraph(&note.to_string(), left, cy, inner, Font::text(11.0), palette.secondary);
         }
     }
     if let Some(issue) = &state.issue {
@@ -115,9 +115,9 @@ fn card(ui: &mut Ui, data: &IslandData, id: ProviderId, x: f32, y: f32, width: f
         let minor = matches!(issue.kind, IssueKind::NotConfigured | IssueKind::Unsupported);
         let (glyph, color) = if minor { (GLYPH_INFO, palette.secondary) } else { (GLYPH_WARNING, palette.caution) };
         ui.glyph(glyph, Rect::new(left, cy + 2.0, 12.0, 14.0), 12.0, color);
-        cy += ui.paragraph(&issue.message, left + 18.0, cy, inner - 18.0, Font::text(11.0), palette.secondary);
+        cy += ui.paragraph(&issue.message.to_string(), left + 18.0, cy, inner - 18.0, Font::text(11.0), palette.secondary);
     } else if state.snapshot.is_none() {
-        let text = if state.is_loading { "새로 고치는 중…" } else { "불러오는 중…" };
+        let text = if state.is_loading { t!("새로 고치는 중…") } else { t!("불러오는 중…") };
         let height = ui.line_height(Font::text(12.0));
         ui.text(text, Rect::new(left, cy, inner, height), Font::text(12.0), palette.secondary, Align::Start);
         cy += height;
@@ -128,9 +128,8 @@ fn card(ui: &mut Ui, data: &IslandData, id: ProviderId, x: f32, y: f32, width: f
 // 펼친 카드에서만 Gemini의 두 행을 정렬한다. 다른 모델과 요약의 우선순위는 그대로 둔다.
 fn card_windows(id: ProviderId, windows: &[UsageWindow]) -> impl Iterator<Item = &UsageWindow> {
     let swap = if id == ProviderId::Gemini {
-        let weekly = windows.iter().position(|w| w.title == "Gemini · 주간");
-        let session = windows.iter().position(|w| w.title == "Gemini · 5시간");
-        weekly.zip(session).filter(|(week, hours)| week < hours)
+        let find = |length| windows.iter().position(|w| matches!(w.title.parts(), [TitlePart::Name(name), part] if name == "Gemini" && *part == length));
+        find(TitlePart::Weekly).zip(find(TitlePart::Hours(5))).filter(|(week, hours)| week < hours)
     } else {
         None
     };
@@ -143,10 +142,10 @@ fn card_windows(id: ProviderId, windows: &[UsageWindow]) -> impl Iterator<Item =
 
 #[test]
 fn gemini_session_precedes_weekly_in_expanded_card() {
-    let mut rows = ["Gemini · 주간", "Claude·GPT · 주간", "Gemini · 5시간", "Argon · 주간"]
-        .map(|title| UsageWindow::new(title, title, 20.0, None));
+    let mut rows = [("Gemini", TitlePart::Weekly), ("Claude·GPT", TitlePart::Weekly), ("Gemini", TitlePart::Hours(5)), ("Argon", TitlePart::Weekly)]
+        .map(|(model, length)| UsageWindow::new(model, [TitlePart::Name(model.into()), length], 20.0, None));
     let ordered = |rows: &[UsageWindow]| card_windows(ProviderId::Gemini, rows)
-        .map(|w| w.title.clone()).collect::<Vec<_>>();
+        .map(|w| w.title.to_string()).collect::<Vec<_>>();
     let expected = ["Gemini · 5시간", "Claude·GPT · 주간", "Gemini · 주간", "Argon · 주간"];
     assert_eq!(ordered(&rows), expected);
     assert_eq!(ordered(&rows[..2]), ["Gemini · 주간", "Claude·GPT · 주간"]);
@@ -162,7 +161,7 @@ fn window_row(ui: &mut Ui, window: &UsageWindow, now: i64, x: f32, y: f32, width
     let percent = format!("{}%", round_away(window.used_percent));
     let percent_width = ui.text_width(&percent, number_font(13.0));
     ui.text(&percent, Rect::new(x + width - percent_width - 1.0, cy, percent_width + 1.0, row_height), number_font(13.0), palette.text, Align::End);
-    ui.text(&window.title, Rect::new(x, cy, (width - percent_width - 6.0).max(0.0), row_height), Font::text(13.0), palette.text, Align::Start);
+    ui.text(&window.title.to_string(), Rect::new(x, cy, (width - percent_width - 6.0).max(0.0), row_height), Font::text(13.0), palette.text, Align::Start);
     cy += row_height + 3.0;
     let fraction = window.used_percent / 100.0;
     ui.fraction_bar(Rect::new(x, cy, width, 4.0), fraction, palette.status(fraction));

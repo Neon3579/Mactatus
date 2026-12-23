@@ -22,6 +22,7 @@ struct MactatusApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let settings = AppSettings()
     let loginItem = LoginItem()
+    let language = AppLanguage()
     let metrics = MetricsStore()
     let drawer = DrawerController()
     private var alerts: UsageAlerts?
@@ -30,10 +31,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var terminationSignal: DispatchSourceSignal?
     private var systemItem: StatusItemHost?
 
-    private lazy var settingsWindow = SettingsWindow { [unowned self] in
-        AnyView(SettingsView(settings: settings, usage: usage, metrics: metrics, drawer: drawer, notch: notch, loginItem: loginItem,
-                             onShowOnboarding: { [unowned self] in onboarding.show() }))
+    private var settingsView: SettingsView {
+        SettingsView(settings: settings, usage: usage, metrics: metrics, drawer: drawer, notch: notch, loginItem: loginItem,
+                     language: language, onShowOnboarding: { [unowned self] in onboarding.show() })
     }
+    private lazy var settingsWindow = SettingsWindow { [unowned self] in AnyView(settingsView) }
     private lazy var onboarding = OnboardingWindow(drawer: drawer, loginItem: loginItem)
 
     lazy var usage: UsageStore = {
@@ -69,68 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         if let directory = DebugSnapshot.outputDirectory {
             Task {
-                metrics.detailVisible = true
-                metrics.start()
-                await usage.refresh()
-                try? await Task.sleep(for: .seconds(3))
-                DebugSnapshot.write(UsagePopover(store: usage), to: directory, name: "usage-popover")
-                DebugSnapshot.write(SystemPopover(store: metrics, settings: settings), to: directory, name: "system-popover")
-                DebugSnapshot.write(DrawerSnapshotPreview(trusted: true), to: directory, name: "drawer", width: 320)
-                DebugSnapshot.write(DrawerSnapshotPreview(trusted: false), to: directory, name: "drawer-permission", width: 320)
-                let song = NowPlaying(bundleID: "com.apple.Music", title: "Snapshot Song", artist: "Mactatus", album: "Preview",
-                                      isPlaying: true, duration: 214, elapsed: 75, timestamp: .now, playbackRate: 1)
-                for (name, expanded, playing) in [("notch-compact", false, song as NowPlaying?), ("notch-expanded", true, song), ("notch-empty", true, nil)] {
-                    let media = MediaModule(paths: nil)
-                    media.showPreview(playing)
-                    let notch = NotchController()
-                    notch.modules = [media]
-                    DebugSnapshot.write(notch.previewView(expanded: expanded), to: directory, name: name, width: 680)
-                }
-                let airpods = BluetoothDeviceInfo(id: "preview", name: "AirPods Pro", symbol: "airpodspro",
-                                                  battery: BatteryLevels(left: 85, right: 80, caseLevel: 60))
-                let events: [(String, @MainActor (NotchController) -> Void)] = [
-                    ("notch-bluetooth", { notch in let bt = BluetoothModule(); bt.showPreview(airpods, isConnected: true); notch.modules = [bt] }),
-                    ("notch-bluetooth-long", { notch in let bt = BluetoothModule()
-                        bt.showPreview(BluetoothDeviceInfo(id: "long", name: "홍길동의 AirPods Pro", symbol: "airpodspro", battery: BatteryLevels()), isConnected: true)
-                        notch.modules = [bt] }),
-                    ("notch-download", { notch in let dl = DownloadsModule()
-                        dl.showPreview(active: [DownloadItem(id: "a", name: "Xcode.xip", fraction: 0.42, secondsRemaining: 150)], recent: [], finished: nil)
-                        notch.modules = [dl] }),
-                    ("notch-charging", { notch in let st = StatusModule(); st.showPreview(.charging(percent: 80)); notch.modules = [st] }),
-                ]
-                for (name, setup) in events {
-                    let notch = NotchController()
-                    setup(notch)
-                    DebugSnapshot.write(notch.previewView(expanded: false), to: directory, name: name, width: 680)
-                }
-                // 6단계: 파일 트레이·스크린샷·클립보드 펼친 화면(예시 파일은 시스템 앱)
-                let sampleFiles = ["/System/Applications/Notes.app", "/System/Applications/Preview.app", "/System/Applications/Safari.app"]
-                    .map { URL(fileURLWithPath: $0) }
-                let fileSnapshots: [(String, @MainActor (NotchController) -> Void)] = [
-                    ("notch-tray", { notch in let tray = FileTrayModule(); tray.showPreview(sampleFiles, flashCount: nil); notch.modules = [tray] }),
-                    ("notch-screenshot", { notch in let shot = ScreenshotModule(); shot.showPreview(sampleFiles, flashing: nil); notch.modules = [shot] }),
-                    ("notch-clipboard", { notch in let clip = ClipboardModule()
-                        clip.showPreview([ClipboardItem(content: .text("회의는 내일 오후 3시"), isPinned: true),
-                                          ClipboardItem(content: .text("https://example.com/report")),
-                                          ClipboardItem(content: .files(["/System/Applications/Notes.app"]))])
-                        notch.modules = [clip] }),
-                ]
-                for (name, setup) in fileSnapshots {
-                    let notch = NotchController()
-                    setup(notch)
-                    DebugSnapshot.write(notch.previewView(expanded: true), to: directory, name: name, width: 680)
-                }
-                let btExpanded = NotchController()
-                let bt = BluetoothModule()
-                bt.showPreview(airpods, isConnected: true)
-                btExpanded.modules = [bt]
-                DebugSnapshot.write(btExpanded.previewView(expanded: true), to: directory, name: "notch-bluetooth-expanded", width: 680)
-                DebugSnapshot.write(HStack(spacing: 16) {
-                    ForEach(SystemLabelStyle.allCases, id: \.self) { style in
-                        SystemMenuLabelPreview(store: self.metrics, style: style)
-                    }
-                    UsageMenuLabel(store: self.usage)
-                }.padding(8), to: directory, name: "menu-labels", width: 340)
+                await DebugSnapshot.writeAll(to: directory, settings: settings, usage: usage, metrics: metrics,
+                                             settingsView: settingsView, onboarding: onboarding)
                 exit(0)
             }
             return
@@ -171,11 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installStatusItems() async {
         let open = OpenAppSettingsAction { [weak self] in self?.openSettings() }
         usageItem = StatusItemHost(
-            name: "mactatus.usage", title: "AI 사용량",
+            name: "mactatus.usage", title: String(localized: "AI 사용량"),
             label: { [unowned self] in AnyView(UsageMenuLabel(store: usage)) },
             content: { [unowned self] in AnyView(UsagePopover(store: usage).environment(\.openAppSettings, open)) })
         systemItem = StatusItemHost(
-            name: "mactatus.system", title: "시스템 리소스",
+            name: "mactatus.system", title: String(localized: "시스템 리소스"),
             label: { [unowned self] in AnyView(SystemMenuLabel(store: metrics, settings: settings)) },
             content: { [unowned self] in AnyView(SystemPopover(store: metrics, settings: settings).environment(\.openAppSettings, open)) })
         usageItem?.install(position: Self.itemPosition(order: 1))

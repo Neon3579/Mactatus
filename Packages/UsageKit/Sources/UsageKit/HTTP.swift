@@ -49,9 +49,9 @@ enum HTTP {
                 attempt += 1
                 try? await Task.sleep(for: .seconds(2))
             } catch let error as URLError {
-                throw UsageIssue.network(error.friendlyMessage(host: url.host() ?? "서버"))
+                throw UsageIssue(.network, error.friendlyMessage(host: url.host() ?? url.absoluteString))
             } catch {
-                throw UsageIssue.network("\(url.host() ?? "서버")에 연결하지 못했어요.")
+                throw UsageIssue.network("\(url.host() ?? url.absoluteString)에 연결하지 못했어요.")
             }
         }
     }
@@ -66,11 +66,12 @@ extension URLError {
 
     func friendlyMessage(host: String) -> String {
         switch code {
-        case .timedOut: "\(host) 응답이 늦어요(시간 초과)."
-        case .notConnectedToInternet: "인터넷에 연결돼 있지 않아요."
-        case .networkConnectionLost: "연결이 중간에 끊겼어요."
-        case .cannotFindHost, .dnsLookupFailed: "\(host) 주소를 찾지 못했어요."
-        default: "\(host)에 연결하지 못했어요(\(code.rawValue))."
+        case .timedOut: String(localized: "\(host) 응답이 늦어요(시간 초과).")
+        case .notConnectedToInternet: String(localized: "인터넷에 연결돼 있지 않아요.")
+        case .networkConnectionLost: String(localized: "연결이 중간에 끊겼어요.")
+        case .cannotFindHost, .dnsLookupFailed: String(localized: "\(host) 주소를 찾지 못했어요.")
+        // 번호는 글자로 넣는다(숫자로 넣으면 -1,200처럼 자리 표시가 붙는다)
+        default: String(localized: "\(host)에 연결하지 못했어요(\(String(code.rawValue))).")
         }
     }
 }

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use mactatus_core::island::downloads::{DownloadItem, RateMeter, final_name, is_partial};
-use mactatus_core::log;
 use mactatus_core::metrics::format;
+use mactatus_core::{log, t};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE};
 use windows::Win32::UI::Shell::FOLDERID_Downloads;
@@ -83,11 +83,13 @@ impl Downloads {
             bytes: 1_234_567_890,
             bytes_per_second: Some(23_400_000.0),
         }];
-        let recent = vec![
-            FileEntry { path: "C:\\Sample\\회의록 2026-12-18.pdf".to_string(), name: "회의록 2026-12-18.pdf".into(), size: 482000, time: now - 3 * 60_000 },
-            FileEntry { path: "C:\\Sample\\Mactatus-design.fig".to_string(), name: "Mactatus-design.fig".into(), size: 12400000, time: now - 50 * 60_000 },
-            FileEntry { path: "C:\\Sample\\photo_0412.jpg".to_string(), name: "photo_0412.jpg".into(), size: 3100000, time: now - 1560 * 60_000 },
-        ];
+        let recent = [
+            (t!("회의록 2026-12-18.pdf"), 482_000, 3),
+            ("Mactatus-design.fig", 12_400_000, 50),
+            ("photo_0412.jpg", 3_100_000, 1560),
+        ]
+        .map(|(name, size, minutes)| FileEntry { path: format!("C:\\Sample\\{name}"), name: name.into(), size, time: now - minutes * 60_000 })
+        .into();
         Downloads {
             hwnd: HWND::default(),
             post,
@@ -108,10 +110,10 @@ impl Downloads {
         }
         let rate: f64 = self.active.iter().filter_map(|item| item.bytes_per_second).sum();
         let name = match self.active.as_slice() {
-            [only] => only.name.clone().unwrap_or_else(|| "파일 받는 중".into()),
-            items => format!("파일 {}개 받는 중", items.len()),
+            [only] => only.name.clone().unwrap_or_else(|| t!("파일 받는 중").into()),
+            items => t!("파일 {count}개 받는 중", count = items.len()),
         };
-        Some((name, if rate > 0.0 { format::rate(rate) } else { "받는 중".into() }))
+        Some((name, if rate > 0.0 { format::rate(rate) } else { t!("받는 중").into() }))
     }
 
     pub fn changed(&mut self, changes: Vec<Change>, signals: &mut Vec<Signal>) {
@@ -221,7 +223,7 @@ fn finished(path: &str) -> Flash {
     log::info("downloads", "다운로드 완료 알림");
     let name = mactatus_core::fmt::file_name(path).to_owned();
     let icon = image::shell_icon(path, 40).map_or(FlashIcon::Glyph(GLYPH_CHECK, Tint::Success), FlashIcon::Image);
-    Flash { icon, title: name, detail: Some("다 받음".into()), level: None, tab: Some(Tab::Downloads), duration_ms: 4_000 }
+    Flash { icon, title: name, detail: Some(t!("다 받음").into()), level: None, tab: Some(Tab::Downloads), duration_ms: 4_000 }
 }
 
 fn length(path: &str) -> Option<u64> {

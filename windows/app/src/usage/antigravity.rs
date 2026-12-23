@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use mactatus_core::msg;
 use mactatus_core::paths;
 use mactatus_core::usage::antigravity::{self as rules, Address, DaemonEntry};
 use mactatus_core::usage::gemini as parser;
@@ -37,7 +38,7 @@ struct Candidate {
 pub fn fetch() -> UsageResult {
     let candidates = find_candidates();
     if candidates.is_empty() {
-        return Err(UsageIssue::needs_action("Antigravity 앱을 켜면 사용량을 볼 수 있어요."));
+        return Err(UsageIssue::needs_action(msg!("Antigravity 앱을 켜면 사용량을 볼 수 있어요.")));
     }
     let body = rules::request_body().to_compact();
     let (mut token_found, mut port_found) = (false, false);

@@ -1,15 +1,16 @@
 //! 비공식: ChatGPT 백엔드 사용량 API(`chatgpt.com/backend-api/wham/usage`)와 `codex app-server` JSON-RPC 응답.
 //! macOS 27.0.1 · codex 0.159에서 확인한 형식을 그대로 쓴다.
 
-use super::format::{epoch_date, plan_name, window_title};
-use super::{ProviderId, UsageIssue, UsageSnapshot, UsageWindow};
+use super::format::{epoch_date, plan_name, window_length};
+use super::{ProviderId, TitlePart, UsageIssue, UsageSnapshot, UsageWindow, WindowTitle};
 use crate::json::Json;
+use crate::msg;
 
 const WHAM_KEYS: [&str; 2] = ["primary_window", "secondary_window"];
 
 /// `wham/usage` 응답.
 pub fn from_wham(data: &[u8], now: i64) -> Result<UsageSnapshot, UsageIssue> {
-    let unreadable = || UsageIssue::failed("Codex 응답을 읽지 못했어요.");
+    let unreadable = || UsageIssue::failed(msg!("Codex 응답을 읽지 못했어요."));
     let root = Json::parse_object(data).ok_or_else(unreadable)?;
     let limit = &root["rate_limit"];
     if !limit.is_object() {
@@ -25,11 +26,11 @@ pub fn from_wham(data: &[u8], now: i64) -> Result<UsageSnapshot, UsageIssue> {
         }
     }
     if windows.is_empty() {
-        return Err(UsageIssue::failed("Codex 응답에 한도 정보가 없어요."));
+        return Err(UsageIssue::failed(msg!("Codex 응답에 한도 정보가 없어요.")));
     }
     let mut notes = Vec::new();
     if let Some(count) = root.path(&["rate_limit_reset_credits", "applicable_available_count"]).i64().filter(|count| *count > 0) {
-        notes.push(format!("한도 즉시 리셋 쿠폰 {count}개 사용 가능"));
+        notes.push(msg!("한도 즉시 리셋 쿠폰 {count}개 사용 가능", count));
     }
     Ok(UsageSnapshot {
         provider: ProviderId::Codex,
@@ -46,10 +47,10 @@ fn wham_window(window: &Json, id: &str, prefix: Option<&str>) -> Option<UsageWin
         return None;
     }
     let used = window["used_percent"].f64()?;
-    let title = window["limit_window_seconds"].f64().map_or_else(|| "한도".to_owned(), window_title);
-    let title = match prefix {
-        Some(prefix) => format!("{prefix} · {title}"),
-        None => title,
+    let length = window["limit_window_seconds"].f64().map_or(TitlePart::Limit, window_length);
+    let title: WindowTitle = match prefix {
+        Some(prefix) => [TitlePart::Name(prefix.to_owned()), length].into(),
+        None => length.into(),
     };
     Some(UsageWindow::new(id, title, used, epoch_date(window["reset_at"].f64())))
 }
@@ -58,23 +59,23 @@ fn wham_window(window: &Json, id: &str, prefix: Option<&str>) -> Option<UsageWin
 pub fn from_app_server(result: &Json, now: i64) -> Result<UsageSnapshot, UsageIssue> {
     let limits = &result["rateLimits"];
     if !limits.is_object() {
-        return Err(UsageIssue::failed("Codex 응답을 읽지 못했어요."));
+        return Err(UsageIssue::failed(msg!("Codex 응답을 읽지 못했어요.")));
     }
     let windows: Vec<UsageWindow> = ["primary", "secondary"]
         .into_iter()
         .filter_map(|key| {
             let window = &limits[key];
             let used = window["usedPercent"].f64().filter(|_| window.is_object())?;
-            let title = window["windowDurationMins"].f64().map_or_else(|| "한도".to_owned(), |minutes| window_title(minutes * 60.0));
-            Some(UsageWindow::new(key, title, used, epoch_date(window["resetsAt"].f64())))
+            let length = window["windowDurationMins"].f64().map_or(TitlePart::Limit, |minutes| window_length(minutes * 60.0));
+            Some(UsageWindow::new(key, length, used, epoch_date(window["resetsAt"].f64())))
         })
         .collect();
     if windows.is_empty() {
-        return Err(UsageIssue::failed("Codex 응답에 한도 정보가 없어요."));
+        return Err(UsageIssue::failed(msg!("Codex 응답에 한도 정보가 없어요.")));
     }
-    let mut notes = vec!["codex app-server 기준".to_owned()];
+    let mut notes = vec![msg!("codex app-server 기준")];
     if let Some(count) = result.path(&["rateLimitResetCredits", "availableCount"]).i64().filter(|count| *count > 0) {
-        notes.push(format!("무료 리셋 쿠폰 {count}개 보유"));
+        notes.push(msg!("무료 리셋 쿠폰 {count}개 보유", count));
     }
     Ok(UsageSnapshot {
         provider: ProviderId::Codex,
@@ -159,8 +160,8 @@ mod tests {
     use super::*;
     use crate::testing::{fixture, now};
 
-    fn titles(snapshot: &UsageSnapshot) -> Vec<&str> {
-        snapshot.windows.iter().map(|w| w.title.as_str()).collect()
+    fn titles(snapshot: &UsageSnapshot) -> Vec<String> {
+        snapshot.windows.iter().map(|w| w.title.to_string()).collect()
     }
 
     #[test]
@@ -177,7 +178,7 @@ mod tests {
         let snapshot = from_wham(&fixture("codex_wham_plus.json"), now()).unwrap();
         assert_eq!(titles(&snapshot), ["5시간", "주간"]);
         assert_eq!(snapshot.windows.iter().map(|w| w.used_percent).collect::<Vec<_>>(), [3.0, 44.0]);
-        assert_eq!(snapshot.notes, ["한도 즉시 리셋 쿠폰 1개 사용 가능"]);
+        assert_eq!(snapshot.notes, [msg!("한도 즉시 리셋 쿠폰 {count}개 사용 가능", count = 1)]);
     }
 
     #[test]
@@ -199,7 +200,7 @@ mod tests {
         let snapshot = from_app_server(&result, now()).unwrap();
         assert_eq!(titles(&snapshot), ["30일"]);
         assert_eq!(snapshot.plan.as_deref(), Some("Free"));
-        assert!(snapshot.notes.contains(&"무료 리셋 쿠폰 2개 보유".to_owned()), "쿠폰 안내");
+        assert!(snapshot.notes.contains(&msg!("무료 리셋 쿠폰 {count}개 보유", count = 2)), "쿠폰 안내");
     }
 
     #[test]

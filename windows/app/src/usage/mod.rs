@@ -9,6 +9,7 @@ mod gemini;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use mactatus_core::msg;
 use mactatus_core::usage::{ProviderId, UsageIssue, UsageResult};
 
 /// 서비스별 조회기. 조회 사이에 기억할 것(claude 실행 시각, Gemini CLI 지원 종료 등)을 들고 있다.
@@ -53,11 +54,11 @@ impl Fetchers {
                     ProviderId::Gemini => gemini.lock().unwrap_or_else(PoisonError::into_inner).fetch(),
                 }));
                 // 예상하지 못한 오류: 화면에는 자세한 내용을 넣지 않는다(경로 등이 들어 있을 수 있어서)
-                send(fetched.unwrap_or_else(|_| Err(UsageIssue::failed("조회 중 오류가 났어요."))));
+                send(fetched.unwrap_or_else(|_| Err(UsageIssue::failed(msg!("조회 중 오류가 났어요.")))));
             }
         });
         if spawned.is_err() {
-            send(Err(UsageIssue::failed("조회 중 오류가 났어요.")));
+            send(Err(UsageIssue::failed(msg!("조회 중 오류가 났어요."))));
         }
     }
 }

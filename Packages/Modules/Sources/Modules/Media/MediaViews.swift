@@ -59,7 +59,7 @@ struct MediaEqualizer: View {
     var body: some View {
         EqualizerBars(animating: isPlaying && !reduceMotion)
             .frame(width: 17, height: 14)
-            .accessibilityLabel(isPlaying ? "재생 중" : "일시 정지")
+            .accessibilityLabel(isPlaying ? "재생 중" : "일시 정지됨")
     }
 }
 
@@ -137,8 +137,8 @@ struct MediaExpandedView: View {
                     MediaArtwork(artwork: module.artwork, bundleID: now.appBundleID, size: 92, radius: 12)
                 }
                 .buttonStyle(.plain)
-                .help("\(appName(now.appBundleID) ?? "재생 중인 앱") 열기")
-                .accessibilityLabel("\(appName(now.appBundleID) ?? "재생 중인 앱") 열기")
+                .help("\(appName(now.appBundleID) ?? String(localized: "재생 중인 앱")) 열기")
+                .accessibilityLabel("\(appName(now.appBundleID) ?? String(localized: "재생 중인 앱")) 열기")
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(now.title)
@@ -160,7 +160,7 @@ struct MediaExpandedView: View {
         }
     }
 
-    private func message(_ title: String, detail: String) -> some View {
+    private func message(_ title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
         VStack(spacing: 4) {
             Image(systemName: "music.note").font(.title2).foregroundStyle(.secondary)
             Text(title).font(.callout.weight(.medium))
@@ -227,7 +227,7 @@ struct MediaControls: View {
         }
     }
 
-    private func button(_ symbol: String, label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    private func button(_ symbol: String, label: LocalizedStringKey, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))

@@ -1,6 +1,6 @@
 //! 브라우저가 받는 중인 파일. Chrome·Edge는 ".crdownload", Firefox는 ".part"로 받다가
 //! 다 받으면 원래 이름으로 바꾼다. 받기 시작할 때 이름을 아직 모르면 Chrome은 "Unconfirmed 123.crdownload"
-//! (한국어 Chrome은 "확인되지 않음 123.crdownload")로 만든다.
+//! (Chrome의 언어에 따라 "확인되지 않음 123.crdownload" 등)로 만든다.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use std::time::Duration;
 use crate::fmt;
 
 const PARTIAL_EXTENSIONS: [&str; 5] = [".crdownload", ".part", ".partial", ".download", ".opdownload"];
-const UNCONFIRMED_PREFIXES: [&str; 2] = ["Unconfirmed ", "확인되지 않음 "];
+const UNCONFIRMED_PREFIXES: [&str; 4] = ["Unconfirmed ", "확인되지 않음 ", "未確認 ", "未确认 "];
 
 /// 아직 받는 중인 파일 이름인지.
 pub fn is_partial(path: &str) -> bool {
@@ -82,6 +82,8 @@ mod tests {
         assert_eq!(final_name("report.pdf").as_deref(), Some("report.pdf"), "그대로");
         assert_eq!(final_name("Unconfirmed 958315.crdownload"), None, "아직 이름 모름");
         assert_eq!(final_name("확인되지 않음 958315.crdownload"), None, "한국어 Chrome");
+        assert_eq!(final_name("未確認 958315.crdownload"), None, "일본어 Chrome");
+        assert_eq!(final_name("未确认 958315.crdownload"), None, "중국어 Chrome");
         assert_eq!(final_name(".crdownload"), None, "이름 없음");
     }
 

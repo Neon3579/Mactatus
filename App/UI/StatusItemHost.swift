@@ -134,7 +134,7 @@ final class SettingsWindow {
     func show() {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: makeContent()))
-            window.title = "Mactatus 설정"
+            window.title = String(localized: "Mactatus 설정")
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
             window.center()

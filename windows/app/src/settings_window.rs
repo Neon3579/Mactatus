@@ -5,6 +5,7 @@
 
 use mactatus_core::hotkey::Hotkey;
 use mactatus_core::settings_ui::{Control, Item, Page, Row, RowId};
+use mactatus_core::t;
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{BOOL, COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
@@ -32,7 +33,7 @@ use windows::core::{PCWSTR, w};
 
 use crate::gfx::{Align, Canvas, Color, Font, Gfx, Rect, Surface, Weight};
 use crate::theme::{high_contrast, system_color};
-use crate::win::registry_dword;
+use crate::win::{registry_dword, set_title, wide};
 
 const CLASS_NAME: PCWSTR = w!("Mactatus.Settings");
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -276,6 +277,7 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     /// 창을 띄운다. `source`는 쪽의 항목을 만든다.
     pub fn open(gfx: &Gfx, wndproc: WNDPROC, source: &dyn Fn(Page) -> Vec<Item>, page: Page) -> Option<SettingsWindow> {
+        let title = wide(t!("Mactatus 설정"));
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None).ok()?;
             let class = WNDCLASSEXW {
@@ -292,7 +294,7 @@ impl SettingsWindow {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 CLASS_NAME,
-                w!("Mactatus 설정"),
+                PCWSTR(title.as_ptr()),
                 WS_OVERLAPPEDWINDOW,
                 0,
                 0,
@@ -376,8 +378,9 @@ impl SettingsWindow {
         }
     }
 
-    /// 설정이 바뀜: 항목을 다시 만들어 그린다.
+    /// 설정이 바뀜: 항목을 다시 만들어 그린다(화면 언어가 바뀌었을 수도 있다).
     pub fn refresh(&mut self, gfx: &Gfx, source: &dyn Fn(Page) -> Vec<Item>) {
+        set_title(self.hwnd, t!("Mactatus 설정"));
         self.items = source(Page::ALL[self.page]);
         self.layout(gfx);
         self.invalidate();
@@ -578,18 +581,19 @@ impl SettingsWindow {
     fn control_width(&self, gfx: &Gfx, row: &Row) -> f32 {
         match &row.control {
             Control::Toggle(_) => {
-                let label = gfx.measure("켬", BODY).0.max(gfx.measure("끔", BODY).0);
+                let label = gfx.measure(t!("켬"), BODY).0.max(gfx.measure(t!("끔"), BODY).0);
                 label.ceil() + 12.0 + SWITCH.0
             }
             Control::Choice(options, _) => {
                 let widest = options.iter().map(|option| gfx.measure(option, BODY).0).fold(0.0, f32::max);
                 (widest.ceil() + 52.0).max(148.0)
             }
-            Control::Color(_) => 96.0,
+            Control::Color(_) => (gfx.measure(t!("색 선택"), BODY).0.ceil() + 50.0).max(96.0),
             Control::Button(label) => (gfx.measure(label, BODY).0.ceil() + 40.0).max(96.0),
             Control::Hotkey(hotkey) => {
-                let text = gfx.measure(&hotkey_label(*hotkey), BODY).0.max(gfx.measure("새 단축키를 눌러요", BODY).0);
-                (text.ceil() + 56.0).max(160.0)
+                let current = hotkey_label(*hotkey);
+                let widest = [current.as_str(), t!("새 단축키를 눌러요"), t!("Ctrl·Alt·Win과 함께")].map(|text| gfx.measure(text, BODY).0).into_iter().fold(0.0, f32::max);
+                (widest.ceil() + 56.0).max(160.0)
             }
             Control::Value(value) => gfx.measure(value, BODY).0.ceil(),
             Control::None => 0.0,
@@ -1144,7 +1148,7 @@ impl SettingsWindow {
                 let sample = Rect::new(control.x + 12.0, control.center_y() - 8.0, 16.0, 16.0);
                 canvas.fill_rounded(sample, 8.0, Color::hex(*rgb));
                 canvas.stroke_rounded(sample, 8.0, palette.strong_stroke, 1.0);
-                canvas.text("색 선택", Rect::new(control.x + 36.0, control.y, control.w - 40.0, control.h), BODY, palette.control_text, Align::Start);
+                canvas.text(t!("색 선택"), Rect::new(control.x + 36.0, control.y, control.w - 40.0, control.h), BODY, palette.control_text, Align::Start);
             }
             Control::Button(label) => {
                 self.draw_box(canvas, control, control_hovered, false);
@@ -1154,7 +1158,7 @@ impl SettingsWindow {
                 self.draw_box(canvas, control, control_hovered, self.capturing);
                 let current = hotkey_label(*hotkey);
                 let (label, color) = if self.capturing {
-                    (if self.capture_hint { "Ctrl·Alt·Win과 함께" } else { "새 단축키를 눌러요" }, palette.text_secondary)
+                    (if self.capture_hint { t!("Ctrl·Alt·Win과 함께") } else { t!("새 단축키를 눌러요") }, palette.text_secondary)
                 } else {
                     (current.as_str(), palette.control_text)
                 };
@@ -1178,7 +1182,7 @@ impl SettingsWindow {
         let palette = &self.palette;
         let switch = Rect::new(control.right() - SWITCH.0, control.center_y() - SWITCH.1 / 2.0, SWITCH.0, SWITCH.1);
         let label = Rect::new(control.x, control.y - 6.0, control.w - SWITCH.0 - 12.0, control.h + 12.0);
-        canvas.text(if on { "켬" } else { "끔" }, label, BODY, palette.text, Align::End);
+        canvas.text(if on { t!("켬") } else { t!("끔") }, label, BODY, palette.text, Align::End);
         let knob = if hovered { 7.0 } else { 6.0 };
         if on {
             canvas.fill_rounded(switch, SWITCH.1 / 2.0, palette.accent);

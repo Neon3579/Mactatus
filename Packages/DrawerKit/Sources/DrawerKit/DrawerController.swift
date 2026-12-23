@@ -13,7 +13,7 @@ import SwiftUI
 @MainActor
 @Observable
 public final class DrawerController {
-    public static let toggleLabel = "Mactatus 서랍"
+    public static let toggleLabel = String(localized: "Mactatus 서랍")
     /// 시스템 설정 → 메뉴 막대
     public static let menuBarSettingsURL = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!
 
@@ -117,7 +117,7 @@ public final class DrawerController {
         panel.close()
         Task {
             try? await Task.sleep(for: .milliseconds(150))
-            if await !scanner.press(item) { notice = "\(item.displayName)을(를) 열지 못했어요." }
+            if await !scanner.press(item) { notice = String(localized: "\(item.displayName)을(를) 열지 못했어요.") }
         }
     }
 
@@ -129,7 +129,7 @@ public final class DrawerController {
     /// 그 앱에 종료를 요청한다(메뉴바 아이콘 우클릭의 "종료"와 같음). 서랍 목록은 다음 훑기 때 갱신된다.
     public func quit(_ item: MenuBarItem) {
         guard canQuit(item), let app = NSRunningApplication(processIdentifier: item.pid) else { return }
-        if !app.terminate() { notice = "\(item.appName)을(를) 종료하지 못했어요." }
+        if !app.terminate() { notice = String(localized: "\(item.appName)을(를) 종료하지 못했어요.") }
     }
 
     /// 그 앱을 Finder에서 보여준다.
@@ -165,7 +165,7 @@ public final class DrawerController {
         item.autosaveName = "mactatus.drawer"
         item.behavior = []
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "메뉴바 서랍")?
+            let image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: String(localized: "메뉴바 서랍"))?
                 .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
             image?.isTemplate = true
             button.image = image
@@ -174,7 +174,7 @@ public final class DrawerController {
             button.action = #selector(ToggleTarget.clicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             ToggleTarget.shared.controller = self
-            button.toolTip = "메뉴바 서랍"
+            button.toolTip = String(localized: "메뉴바 서랍")
         }
         statusItem = item
     }
@@ -189,7 +189,7 @@ public final class DrawerController {
 
     private func showMenu(from button: NSStatusBarButton) {
         let menu = NSMenu()
-        let settings = NSMenuItem(title: "메뉴 막대 설정 열기…", action: #selector(ToggleTarget.openSettings(_:)), keyEquivalent: "")
+        let settings = NSMenuItem(title: String(localized: "메뉴 막대 설정 열기…"), action: #selector(ToggleTarget.openSettings(_:)), keyEquivalent: "")
         settings.target = ToggleTarget.shared
         menu.addItem(settings)
         menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY - 4), in: button)

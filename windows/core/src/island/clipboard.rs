@@ -10,6 +10,7 @@ use crate::fmt;
 use crate::json::Json;
 use crate::log;
 use crate::paths;
+use crate::t;
 use crate::time;
 use crate::usage::format::parse_date;
 use crate::uuid::Uuid;
@@ -92,11 +93,11 @@ impl ClipboardItem {
     pub fn summary(&self) -> String {
         match self.kind {
             ClipboardKind::Text => self.text.as_deref().unwrap_or("").split('\n').map(str::trim).find(|line| !line.is_empty()).unwrap_or("").to_owned(),
-            ClipboardKind::Image => "이미지".to_owned(),
+            ClipboardKind::Image => t!("이미지" @ "종류").to_owned(),
             ClipboardKind::Files => match self.paths.as_deref() {
                 Some([only]) => fmt::display_name(only).to_owned(),
-                Some([first, rest @ ..]) => format!("{} 외 {}개", fmt::display_name(first), rest.len()),
-                _ => "파일".to_owned(),
+                Some([first, rest @ ..]) => t!("{name} 외 {count}개", name = fmt::display_name(first), count = rest.len()),
+                _ => t!("파일" @ "종류").to_owned(),
             },
         }
     }
@@ -121,7 +122,7 @@ impl ClipboardItem {
     fn search_text(&self) -> Cow<'_, str> {
         match self.kind {
             ClipboardKind::Text => Cow::Borrowed(self.text.as_deref().unwrap_or("")),
-            ClipboardKind::Image => Cow::Borrowed("이미지 그림"),
+            ClipboardKind::Image => Cow::Borrowed(t!("이미지 그림" @ "검색어")),
             ClipboardKind::Files => Cow::Owned(self.paths.as_deref().unwrap_or(&[]).join(" ")),
         }
     }

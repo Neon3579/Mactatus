@@ -41,7 +41,7 @@ actor ClaudeLocalUsage {
         }
         cache = cache.filter { live.contains($0.key) }
         guard messages > 0 else { return [] }
-        return ["오늘: 응답 \(messages)개 · 입력 \(UsageFormat.compactNumber(input)) · 출력 \(UsageFormat.compactNumber(output)) 토큰"]
+        return [String(localized: "오늘: 응답 \(messages)개 · 입력 \(UsageFormat.compactNumber(input)) · 출력 \(UsageFormat.compactNumber(output)) 토큰")]
     }
 
     private static func read(path: String, modified: Date, today: Date) -> FileTotals {

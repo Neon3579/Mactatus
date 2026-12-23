@@ -143,8 +143,8 @@ public enum ClaudeUsageParser {
                 let group = limit["group"] as? String
                 let scope = limit["scope"] as? String
                 var title = switch group {
-                case "session": "5시간"
-                case "weekly": "주간"
+                case "session": UsageFormat.fiveHours
+                case "weekly": UsageFormat.weekly
                 default: kind
                 }
                 if let scope, !scope.isEmpty { title += " · \(scope)" }
@@ -152,8 +152,8 @@ public enum ClaudeUsageParser {
                                            usedPercent: percent, resetsAt: UsageFormat.parseDate(limit["resets_at"] as? String)))
             }
         } else {
-            let known: [(String, String)] = [("five_hour", "5시간"), ("seven_day", "주간"),
-                                             ("seven_day_opus", "주간 · Opus"), ("seven_day_sonnet", "주간 · Sonnet")]
+            let known = [("five_hour", UsageFormat.fiveHours), ("seven_day", UsageFormat.weekly),
+                         ("seven_day_opus", "\(UsageFormat.weekly) · Opus"), ("seven_day_sonnet", "\(UsageFormat.weekly) · Sonnet")]
             for (key, title) in known {
                 guard let window = root[key] as? [String: Any], let used = JSON.double(window["utilization"]) else { continue }
                 windows.append(UsageWindow(id: key, title: title, usedPercent: used,
@@ -168,7 +168,7 @@ public enum ClaudeUsageParser {
                 guard let name = row["display_name"] as? String, let percent = JSON.double(row["percent"]), percent > 0 else { return nil }
                 return "\(name) \(Int(percent))%"
             }
-            if !parts.isEmpty { notes.append("주간 사용 비중: " + parts.joined(separator: " · ")) }
+            if !parts.isEmpty { notes.append(String(localized: "주간 사용 비중: \(parts.joined(separator: " · "))")) }
         }
         return UsageSnapshot(provider: .claude, source: "Claude Code", plan: plan, windows: windows, notes: notes, fetchedAt: now)
     }
@@ -187,14 +187,14 @@ public enum ClaudeUsageParser {
             }
             guard let kind = group(1), let percent = group(3).flatMap(Double.init) else { continue }
             let scope = group(2).flatMap { $0 == "all models" ? nil : $0 }
-            var title = kind == "session" ? "5시간" : "주간"
+            var title = kind == "session" ? UsageFormat.fiveHours : UsageFormat.weekly
             if let scope { title += " · \(scope)" }
             windows.append(UsageWindow(id: "cli.\(kind).\(scope ?? "all")", title: title, usedPercent: percent,
                                        resetsAt: parseCLIReset(group(4), now: now)))
         }
         guard !windows.isEmpty else { throw UsageIssue.failed("claude /usage 출력에서 한도를 찾지 못했어요.") }
         return UsageSnapshot(provider: .claude, source: "Claude Code", plan: plan, windows: windows,
-                             notes: ["claude /usage 기준"], fetchedAt: now)
+                             notes: [String(localized: "claude /usage 기준")], fetchedAt: now)
     }
 
     /// "Oct 15 at 2pm (Asia/Seoul)", "Oct 20 at 3:30pm (Asia/Seoul)", "2pm (Asia/Seoul)" → Date.

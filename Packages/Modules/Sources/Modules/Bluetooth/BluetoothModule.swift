@@ -11,7 +11,7 @@ import SwiftUI
 @Observable
 public final class BluetoothModule: NotchModule {
     public let id = "bluetooth"
-    public let title = "블루투스"
+    public let title = String(localized: "블루투스")
     public let symbol = "headphones"
 
     /// 지금 연결된 기기
@@ -96,7 +96,7 @@ public final class BluetoothModule: NotchModule {
     }
 
     static func info(_ device: IOBluetoothDevice) -> BluetoothDeviceInfo {
-        let name = device.name ?? "블루투스 기기"
+        let name = device.name ?? String(localized: "블루투스 기기")
         func level(_ key: String) -> Int? {
             guard device.responds(to: NSSelectorFromString(key)) else { return nil }
             return (device.value(forKey: key) as? NSNumber)?.intValue
@@ -246,7 +246,7 @@ struct BluetoothExpandedView: View {
                                 .frame(width: 28)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(device.name).font(.callout.weight(.medium)).lineLimit(1)
-                                Text(device.battery.detail ?? "배터리 정보 없음")
+                                Text(device.battery.detail ?? String(localized: "배터리 정보 없음"))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }

@@ -85,7 +85,7 @@ public final class UsageStore {
                     } catch let issue as UsageIssue {
                         return (provider.id, .failure(issue))
                     } catch {
-                        return (provider.id, .failure(.failed(error.localizedDescription)))
+                        return (provider.id, .failure(UsageIssue(.failed, error.localizedDescription)))
                     }
                 }
             }

@@ -1,9 +1,9 @@
-//! `mactatus.exe --snapshot 폴더`: 한 번 조회·측정한 뒤 결과 요약(summary.txt),
+//! `mactatus.exe --snapshot 폴더 [--lang ko|en|ja|zh-Hans]`: 한 번 조회·측정한 뒤 결과 요약(summary.txt),
 //! 알림 영역 아이콘 모음(tray-light.png · tray-dark.png), 다이나믹 아일랜드(island-*-light.png · island-*-dark.png:
 //! 미니 · 일시 알림 · 탭마다 · 사용 안내 · 버튼 이름 풍선 · 지우기 확인)를 200% 배율로 저장하고 끝낸다.
 //! 알림 영역·아일랜드를 열지 않고 확인할 때 쓴다. 요약 형식을 유지해서 전에 만든 스냅숏과 나란히 비교할 수 있게 한다.
 //! 아일랜드는 늘 검정이라 라이트·다크는 뒤에 깔린 바탕색만 다르다.
-//! 요약에는 토큰·이메일·IP 주소를 넣지 않는다.
+//! 요약에는 토큰·이메일·IP 주소를 넣지 않는다. 요약은 늘 한국어로 적고, 앱에서 가져온 글자만 고른 언어로 나온다.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -12,12 +12,14 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use mactatus_core::fmt::{fixed, round_away};
+use mactatus_core::i18n::Lang;
 use mactatus_core::metrics::{CoreGroup, MetricsHistory, SystemSnapshot, format};
 use mactatus_core::settings::{Settings, SettingsFile, SystemIconStyle, UsageIconStyle};
+use mactatus_core::t;
 use mactatus_core::time::{self, Civil};
 use mactatus_core::usage::claude::ZoneLookup;
 use mactatus_core::usage::store::UsageStore;
-use mactatus_core::usage::{ProviderId, format as usage_format};
+use mactatus_core::usage::{ProviderId, TitlePart, format as usage_format};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
@@ -32,8 +34,8 @@ use crate::usage::Fetchers;
 use crate::win::{registry_dword, registry_string};
 use crate::zones::Zones;
 
-/// 성공하면 true.
-pub fn run(folder: &Path) -> bool {
+/// 성공하면 true. `lang`이 없으면 설정에서 고른 언어로 그린다.
+pub fn run(folder: &Path, lang: Option<Lang>) -> bool {
     if std::fs::create_dir_all(folder).is_err() {
         mactatus_core::log::error("snapshot", "폴더를 만들지 못했어요.");
         return false;
@@ -41,7 +43,9 @@ pub fn run(folder: &Path) -> bool {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
     }
-    let settings = SettingsFile::load_default().get().clone();
+    let mut settings = SettingsFile::load_default().get().clone();
+    settings.language = lang.or(settings.language);
+    crate::language::apply(&settings);
 
     // 사용량 조회(직접 새로 고침처럼 기다리는 간격을 무시한다)는 작업 스레드에서, 그동안 여기서 측정한다
     let mut usage = UsageStore::default();
@@ -150,7 +154,8 @@ fn save_island(
     let empty_usage = UsageStore::default();
     let empty_settings = Settings { claude_enabled: false, codex_enabled: false, gemini_enabled: false, ..settings.clone() };
     let empty = IslandData { usage: &empty_usage, settings: &empty_settings, snapshot, history, modules: &modules, hotkey_failed: false, now };
-    let flash = Flash::usage(true, "Claude Code 5시간 한도 82%".to_owned());
+    let limit = format!("{} {}", ProviderId::Claude.display_name(), TitlePart::Hours(5));
+    let flash = Flash::usage(true, t!("{name} 한도 {percent}%", name = limit, percent = 82));
 
     let list_settings = Settings { clipboard_grid: false, ..settings.clone() };
     let list_data = IslandData { usage, settings: &list_settings, snapshot, history, modules: &samples, hotkey_failed: false, now };
@@ -160,9 +165,9 @@ fn save_island(
         ("notification", &data, Still::Flash(Flash {
             icon: island::FlashIcon::Notice {
                 id: 0, app_id: String::new(), logo: None, time: now, count: 1,
-                body: "요약 화면과 알림 미리보기를 확인해 주세요. 화면 상단 중앙에서 휠을 내린 뒤 요약을 클릭하면 상세 화면이 열립니다.".into(),
+                body: t!("요약 화면과 알림 미리보기를 확인해 주세요. 화면 상단 중앙에서 휠을 내린 뒤 요약을 클릭하면 상세 화면이 열립니다.").into(),
             },
-            title: "새 빌드를 확인할 수 있어요".into(), detail: Some("Mactatus".into()),
+            title: t!("새 빌드를 확인할 수 있어요").into(), detail: Some("Mactatus".into()),
             level: None, tab: Some(Tab::Notifications), duration_ms: 5_000,
         })),
         ("usage", &data, Still::Expanded(Tab::Usage)),

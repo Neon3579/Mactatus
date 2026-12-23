@@ -7,9 +7,9 @@ public enum SystemLabelStyle: String, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .text: "텍스트(CPU·메모리 %)"
-        case .graph: "CPU 그래프"
-        case .icon: "아이콘만"
+        case .text: String(localized: "텍스트(CPU·메모리 %)")
+        case .graph: String(localized: "CPU 그래프")
+        case .icon: String(localized: "아이콘만")
         }
     }
 }

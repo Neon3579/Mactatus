@@ -2,6 +2,7 @@
 
 use mactatus_core::island::clipboard::ClipboardKind;
 use mactatus_core::island::clipboard_list::{self, Kind, Row, Screenshot};
+use mactatus_core::t;
 use mactatus_core::uuid::Uuid;
 
 use crate::gfx::{Align, Font, Rect};
@@ -19,6 +20,7 @@ const GLYPH_PIN: char = '\u{E718}';
 const GLYPH_DOCUMENT: char = '\u{E8A5}';
 const ROW_HEIGHT: f32 = 46.0;
 const SEARCH_WIDTH: f32 = 180.0;
+/// 지울지 묻는 버튼의 가장 좁은 폭(글자가 길면 넓어진다)
 const ANSWER_WIDTH: f32 = 64.0;
 
 /// 고정하지 않은 기록 지우기: 먼저 묻고, 답을 고르면 지우거나 그만둔다.
@@ -47,36 +49,39 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
     let mut right = x + width;
     let toggle = Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT);
     ui.icon_button(toggle, Target::Action(Tab::Clipboard, 1), if grid { '\u{E8FD}' } else { '\u{E80A}' }, 15.0,
-        if grid { "목록으로 보기" } else { "카드로 보기" });
+        if grid { t!("목록으로 보기") } else { t!("카드로 보기") });
     right -= 36.0;
     if shots.is_some() {
-        ui.icon_button(Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT), Target::Action(Tab::Screenshots, 0), '\u{E8B7}', 15.0, "스크린샷 폴더");
+        ui.icon_button(Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT), Target::Action(Tab::Screenshots, 0), '\u{E8B7}', 15.0, t!("스크린샷 폴더"));
         right -= 36.0;
     }
     let unpinned = unpinned(data);
     let clear = Rect::new(right - 32.0, y, 32.0, HEADER_HEIGHT);
     if clearing && unpinned > 0 {
         // 지우기 버튼 자리에는 취소가 온다(잇달아 눌러도 지워지지 않게)
-        let no = Rect { x: clear.right() - ANSWER_WIDTH, w: ANSWER_WIDTH, ..clear };
-        let yes = Rect { x: no.x - 4.0 - ANSWER_WIDTH, ..no };
-        ui.standard_button(yes, CLEAR_YES, "지우기");
-        ui.standard_button(no, CLEAR_NO, "취소");
-        let question = format!("고정하지 않은 기록 {unpinned}개를 지울까요?");
-        heading(ui, &question, Some("되돌릴 수 없어요."), x, y, yes.x - x - 8.0, HEADER_HEIGHT);
+        let (accept, cancel) = (t!("지우기"), t!("취소"));
+        let answer = |label: &str| (ui.text_width(label, Font::text(14.0)).ceil() + 24.0).max(ANSWER_WIDTH);
+        let (yes_width, no_width) = (answer(accept), answer(cancel));
+        let no = Rect { x: clear.right() - no_width, w: no_width, ..clear };
+        let yes = Rect { x: no.x - 4.0 - yes_width, w: yes_width, ..no };
+        ui.standard_button(yes, CLEAR_YES, accept);
+        ui.standard_button(no, CLEAR_NO, cancel);
+        let question = t!("고정하지 않은 기록 {count}개를 지울까요?", count = unpinned);
+        heading(ui, &question, Some(t!("되돌릴 수 없어요.")), x, y, yes.x - x - 8.0, HEADER_HEIGHT);
     } else {
         if unpinned > 0 {
-            ui.icon_button(clear, CLEAR, GLYPH_CLEAR, 14.0, "고정하지 않은 기록 지우기");
+            ui.icon_button(clear, CLEAR, GLYPH_CLEAR, 14.0, t!("고정하지 않은 기록 지우기"));
             right = clear.x - 4.0;
         }
         let field = Rect::new(right - SEARCH_WIDTH, y, SEARCH_WIDTH, HEADER_HEIGHT);
         search_field(ui, field, search, composing);
-        heading(ui, "클립보드", None, x, y, field.x - x - 8.0, HEADER_HEIGHT);
+        heading(ui, t!("클립보드"), None, x, y, field.x - x - 8.0, HEADER_HEIGHT);
     }
     let mut cy = y + HEADER_HEIGHT + 8.0;
 
     let font = Font::text(12.5);
     let mut fx = x;
-    for (i, label) in ["전체", "이미지", "스크린샷", "텍스트", "링크", "파일", "고정"].into_iter().enumerate() {
+    for (i, label) in filters().into_iter().enumerate() {
         let selected = filter == i as u8;
         let r = Rect::new(fx, cy, ui.text_width(label, font) + 20.0, 26.0);
         ui.subtle_button(r, Target::Action(Tab::Clipboard, 10 + i as u8), label, selected);
@@ -101,10 +106,10 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
     if let Some(key) = preview
         && let Some(entry) = entries.iter().find(|row| key.matches(data, row))
     {
-        ui.text_button(x + width, cy, Target::Action(Tab::Clipboard, 2), '\u{E711}', "닫기");
+        ui.text_button(x + width, cy, Target::Action(Tab::Clipboard, 2), '\u{E711}', t!("닫기"));
         ui.text(label(entry.kind), Rect::new(x, cy, width - 90.0, 28.0), font, palette.secondary, Align::Start);
         let r = Rect::new(x, cy + 34.0, width, 230.0);
-        ui.row(r, target(entry), "복사");
+        ui.row(r, target(entry), t!("복사"));
         if let Some(image) = row_image(data, entry) {
             let scale = (r.w / image.width as f32).min(r.h / image.height as f32);
             let (w, h) = (image.width as f32 * scale, image.height as f32 * scale);
@@ -150,8 +155,10 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
         }
         let foot = Rect::new(left, r.bottom() - if grid { 28.0 } else { 23.0 }, r.right() - left - 10.0, 20.0);
         if e.pinned { ui.glyph(GLYPH_PIN, Rect { w: 14.0, ..foot }, 11.0, palette.focus); }
-        ui.text(label(e.kind), Rect { x: left + if e.pinned { 18.0 } else { 0.0 }, w: 76.0, ..foot }, Font::semibold(11.5), palette.secondary, Align::Start);
-        ui.text(&when, foot, Font::text(11.5), palette.tertiary, Align::End);
+        let time = Rect { x: foot.right() - ui.text_width(&when, Font::text(11.5)) - 1.0, ..foot };
+        let kind = left + if e.pinned { 18.0 } else { 0.0 };
+        ui.text(label(e.kind), Rect { x: kind, w: (time.x - 6.0 - kind).max(0.0), ..foot }, Font::semibold(11.5), palette.secondary, Align::Start);
+        ui.text(&when, Rect { w: foot.right() - time.x, ..time }, Font::text(11.5), palette.tertiary, Align::End);
     }
     cy += count.div_ceil(cols) as f32 * (h + gap);
     cy - y
@@ -160,11 +167,11 @@ pub fn paint(ui: &mut Ui, data: &IslandData, query: Query<'_>, x: f32, y: f32, w
 /// 보여줄 것이 없을 때의 제목과 설명. 분류나 검색으로 걸러서 없는 것과 기록이 아예 없는 것을 나눈다.
 fn empty_text(filtered: bool, clipboard: bool) -> (&'static str, &'static str) {
     if filtered {
-        ("표시할 항목이 없어요", "다른 분류를 선택하거나 검색어를 바꿔 보세요.")
+        (t!("표시할 항목이 없어요"), t!("다른 분류를 선택하거나 검색어를 바꿔 보세요."))
     } else if clipboard {
-        ("기록이 없어요", "글이나 그림, 파일을 복사하면 여기에 보여요.")
+        (t!("기록이 없어요"), t!("글이나 그림, 파일을 복사하면 여기에 보여요."))
     } else {
-        ("스크린샷이 없어요", "스크린샷을 찍으면 여기에 보여요.")
+        (t!("스크린샷이 없어요"), t!("스크린샷을 찍으면 여기에 보여요."))
     }
 }
 
@@ -176,7 +183,7 @@ pub fn unpinned(data: &IslandData) -> usize {
 fn search_field(ui: &mut Ui, field: Rect, search: &str, composing: &str) {
     let palette = *ui.palette;
     let focused = ui.has_focus(Target::Search);
-    let state = ui.hit(field, Target::Search, "클립보드 기록 검색", true);
+    let state = ui.hit(field, Target::Search, t!("클립보드 기록 검색"), true);
     let radius = match palette.glass {
         GlassStyle::Liquid => field.h / 2.0,
         GlassStyle::Frosted => 8.0,
@@ -197,7 +204,7 @@ fn search_field(ui: &mut Ui, field: Rect, search: &str, composing: &str) {
     let text_rect = Rect::new(field.x + 28.0, field.y, field.w - 36.0, field.h);
     let shown = format!("{search}{composing}");
     if shown.is_empty() {
-        ui.text("검색", text_rect, font, palette.tertiary, Align::Start);
+        ui.text(t!("검색"), text_rect, font, palette.tertiary, Align::Start);
     } else {
         ui.text(&shown, text_rect, font, palette.text, Align::Start);
     }
@@ -212,13 +219,18 @@ fn search_field(ui: &mut Ui, field: Rect, search: &str, composing: &str) {
     }
 }
 
+/// 거르기 단추(번호 순서대로).
+fn filters() -> [&'static str; 7] {
+    [t!("전체"), t!("이미지" @ "분류"), t!("스크린샷"), t!("텍스트"), t!("링크" @ "분류"), t!("파일" @ "분류"), t!("고정" @ "분류")]
+}
+
 fn label(kind: Kind) -> &'static str {
     match kind {
-        Kind::Text => "텍스트",
-        Kind::Link => "링크",
-        Kind::Files => "파일",
-        Kind::Image => "이미지",
-        Kind::Screenshot => "스크린샷",
+        Kind::Text => t!("텍스트"),
+        Kind::Link => t!("링크" @ "종류"),
+        Kind::Files => t!("파일" @ "종류"),
+        Kind::Image => t!("이미지" @ "종류"),
+        Kind::Screenshot => t!("스크린샷" @ "종류"),
     }
 }
 

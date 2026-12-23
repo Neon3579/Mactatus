@@ -1,5 +1,7 @@
 //! 블루투스 탭: 지금 연결된 기기와 배터리.
 
+use mactatus_core::t;
+
 use crate::gfx::{Align, Font, Rect};
 use crate::modules::bluetooth::kind_glyph;
 
@@ -16,11 +18,11 @@ const ROW_HEIGHT: f32 = 40.0;
 pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 {
     let Some(module) = data.modules.bluetooth.as_ref() else { return 0.0 };
     let palette = *ui.palette;
-    let right = ui.text_button(x + width, y, Target::Action(Tab::Bluetooth, 0), GLYPH_SETTINGS, "블루투스 설정");
-    heading(ui, "블루투스", None, x, y, right - x - 8.0, HEADER_HEIGHT);
+    let right = ui.text_button(x + width, y, Target::Action(Tab::Bluetooth, 0), GLYPH_SETTINGS, t!("블루투스 설정"));
+    heading(ui, t!("블루투스"), None, x, y, right - x - 8.0, HEADER_HEIGHT);
     let mut cy = y + HEADER_HEIGHT + 8.0;
     if module.devices.is_empty() {
-        cy += ui.empty_state(GLYPH, "연결된 블루투스 기기가 없어요", "이어폰·스피커·키보드 같은 기기를 연결하면 여기에 보여요.", x, cy, width);
+        cy += ui.empty_state(GLYPH, t!("연결된 블루투스 기기가 없어요"), t!("이어폰·스피커·키보드 같은 기기를 연결하면 여기에 보여요."), x, cy, width);
         return cy - y;
     }
     let name_font = Font::text(13.0);
@@ -40,8 +42,9 @@ pub fn paint(ui: &mut Ui, data: &IslandData, x: f32, y: f32, width: f32) -> f32 
                 trailing -= 14.0 + 10.0;
             }
             None => {
-                let text_width = ui.text_width("연결됨", status_font);
-                ui.text("연결됨", Rect::new(trailing - text_width, cy, text_width + 1.0, ROW_HEIGHT), status_font, palette.success, Align::End);
+                let connected = t!("연결됨");
+                let text_width = ui.text_width(connected, status_font);
+                ui.text(connected, Rect::new(trailing - text_width, cy, text_width + 1.0, ROW_HEIGHT), status_font, palette.success, Align::End);
                 trailing -= text_width + 10.0;
             }
         }

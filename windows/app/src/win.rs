@@ -5,15 +5,24 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::Win32::System::Registry::{HKEY, RRF_NOEXPAND, RRF_RT_REG_DWORD, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
 use windows::core::PCWSTR;
 
 /// 끝에 0을 붙인 UTF-16.
 pub fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
     text.as_ref().encode_wide().chain(std::iter::once(0)).collect()
+}
+
+/// 창 제목(작업 표시줄·Alt+Tab·내레이터가 읽는 이름).
+pub fn set_title(hwnd: HWND, title: &str) {
+    let title = wide(title);
+    unsafe {
+        let _ = SetWindowTextW(hwnd, PCWSTR(title.as_ptr()));
+    }
 }
 
 /// UTF-16 버퍼 → 문자열(첫 0에서 끝).

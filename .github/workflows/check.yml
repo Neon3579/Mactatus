@@ -58,13 +58,18 @@ jobs:
         shell: cmd
         run: call build.cmd
 
-      - name: 화면 그려 보기(--snapshot)
+      - name: 네 언어로 화면 그려 보기(--snapshot)
         run: |
-          $app = Start-Process build\Mactatus\Mactatus.exe -ArgumentList '--snapshot', 'snapshots' -PassThru
-          $null = $app.Handle
-          if (-not $app.WaitForExit(120000)) { $app.Kill(); throw '스냅숏이 2분 안에 끝나지 않았어요.' }
-          if ($app.ExitCode -ne 0) { throw "스냅숏을 만들지 못했어요(종료 코드 $($app.ExitCode))." }
-          Get-Content snapshots\summary.txt
+          $apps = foreach ($language in 'ko', 'en', 'ja', 'zh-Hans') {
+            $app = Start-Process build\Mactatus\Mactatus.exe -ArgumentList '--snapshot', "snapshots\$language", '--lang', $language -PassThru
+            $null = $app.Handle
+            $app
+          }
+          foreach ($app in $apps) {
+            if (-not $app.WaitForExit(120000)) { $app.Kill(); throw '스냅숏이 2분 안에 끝나지 않았어요.' }
+            if ($app.ExitCode -ne 0) { throw "스냅숏을 만들지 못했어요(종료 코드 $($app.ExitCode))." }
+          }
+          Get-Content snapshots\ko\summary.txt
 
       - name: 켜고 끄기
         run: |
@@ -128,29 +133,37 @@ jobs:
       - name: 앱 만들기
         run: scripts/build.sh release
 
-      - name: 화면 그려 보기(--snapshot)
+      - name: 네 언어로 화면 그려 보기(--snapshot)
         timeout-minutes: 3
         run: |
           # 이 러너의 아이콘 서비스는 가상 그래픽 장치에서 계속 죽어서, 앱 아이콘을 달라고 하면 끝없이 기다린다. 내려 두면 기본 아이콘이 바로 온다
           launchctl bootout "gui/$(id -u)/com.apple.iconservices.iconservicesagent" || true
-          mkdir -p snapshots
-          build/Mactatus.app/Contents/MacOS/Mactatus --snapshot "$PWD/snapshots" &
-          app=$!
-          for _ in $(seq 60); do
-            kill -0 $app 2>/dev/null || break
+          apps=()
+          for language in ko en ja zh-Hans; do
+            mkdir -p "snapshots/$language"
+            build/Mactatus.app/Contents/MacOS/Mactatus --snapshot "$PWD/snapshots/$language" -AppleLanguages "($language)" &
+            apps+=($!)
+          done
+          # kill -0은 하나라도 켜져 있으면 성공한다
+          for _ in $(seq 90); do
+            kill -0 "${apps[@]}" 2>/dev/null || break
             sleep 1
           done
-          if kill -0 $app 2>/dev/null; then
-            echo "1분이 지나도 끝나지 않았다. 멈춘 자리:"
-            sudo sample $app 3 -file sample.txt > /dev/null || true
-            sed '/^Binary Images/,$d' sample.txt
-            kill -9 $app
-            exit 1
-          fi
-          wait $app
-          ls -l snapshots
-          test -s snapshots/usage-popover-light.png
-          test -s snapshots/notch-expanded-dark.png
+          for app in "${apps[@]}"; do
+            if kill -0 "$app" 2>/dev/null; then
+              echo "1분 30초가 지나도 끝나지 않았다. 멈춘 자리:"
+              sudo sample "$app" 3 -file sample.txt > /dev/null || true
+              sed '/^Binary Images/,$d' sample.txt
+              kill -9 "${apps[@]}" 2>/dev/null
+              exit 1
+            fi
+            wait "$app"
+          done
+          ls -l snapshots/ko
+          for language in ko en ja zh-Hans; do
+            test -s "snapshots/$language/usage-popover-light.png"
+            test -s "snapshots/$language/onboarding-dark.png"
+          done
 
       - name: 화면 그림 올리기
         if: ${{ !cancelled() }}
