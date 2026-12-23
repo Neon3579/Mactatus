@@ -1,5 +1,5 @@
-# 임시: 다시 시작할 때마다 불어나는 환경 변수 찾기(확인이 끝나면 지운다)
-name: 임시 macOS 27
+# 임시: 고친 "지금 다시 시작"을 macOS 27과 26에서 여러 번 눌러 본다(확인이 끝나면 지운다)
+name: tmp-restart
 on:
   push:
     branches: [claude/relaxed-maxwell-drdoj8]
@@ -8,13 +8,16 @@ permissions:
   contents: read
 jobs:
   restart:
-    name: 환경 변수 ${{ matrix.os }}
+    name: 다시 시작 ${{ matrix.os }} ${{ matrix.number }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26-intel]
+        os: [xcode-27, macos-26-intel]
+        number: [1, 2]
+        exclude:
+          - { os: macos-26-intel, number: 2 }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,7 +29,7 @@ jobs:
       - name: 앱 만들기
         run: scripts/build.sh release
       - name: 언어를 바꿔 보기
-        timeout-minutes: 12
+        timeout-minutes: 14
         run: |
           mkdir -p e2e
           defaults write app.mactatus.Mactatus notch.enabled -bool false
