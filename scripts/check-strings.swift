@@ -23,6 +23,12 @@ func stopIfAnyProblem() {
     exit(1)
 }
 
+/// 확인할 자료를 읽을 수 없을 때(Xcode가 바뀌면 그럴 수 있다). 번역이 틀린 것은 아니므로 자동 검사에서만 멈춘다
+func giveUp(_ reason: String) -> Never {
+    print("번역을 확인하지 못했어요. \(reason)")
+    exit(ProcessInfo.processInfo.environment["CI"] == nil ? 0 : 1)
+}
+
 func hasKorean(_ text: String) -> Bool { text.unicodeScalars.contains { (0xAC00...0xD7A3).contains($0.value) } }
 
 func propertyList(_ url: URL) -> [String: Any] {
@@ -130,7 +136,7 @@ struct ExtractedStrings: Decodable {
         let key: String
         /// 열쇠를 따로 둔 문구(defaultValue)의 한국어
         let value: String?
-        let location: Location
+        let location: Location?
         var korean: String { value ?? key }
     }
     let tables: [String: [Entry]]
@@ -140,11 +146,18 @@ func comparable(_ text: String) -> String {
     text.replacing(#/%%|%(?:\d+\$)?(?:@|lld|llu|lf|d|f)/#) { $0.output == "%%" ? "%%" : "%?" }.filter { !$0.isWhitespace }
 }
 
+func extracted(from path: String) -> URL {
+    extractedFolder.appendingPathComponent((path as NSString).lastPathComponent).deletingPathExtension().appendingPathExtension("stringsdata")
+}
+
 var sources: [String] = []
 for folder in ["App"] + (try FileManager.default.contentsOfDirectory(atPath: "Packages")).map({ "Packages/\($0)/Sources" }) {
     for case let path as String in FileManager.default.enumerator(atPath: folder) ?? .init() where path.hasSuffix(".swift") {
         sources.append("\(folder)/\(path)")
     }
+}
+if !sources.contains(where: { FileManager.default.fileExists(atPath: extracted(from: $0).path) }) {
+    giveUp("\(extractedFolder.path)에 컴파일러가 뽑은 글자가 없어요.")
 }
 for (name, paths) in Dictionary(grouping: sources, by: { ($0 as NSString).lastPathComponent }) where paths.count > 1 {
     problems.append("\(paths.sorted().joined(separator: ", ")): 파일 이름이 같으면 컴파일러가 뽑은 글자가 \(name) 하나로 섞여요. 이름을 바꿔 주세요.")
@@ -153,25 +166,29 @@ for (name, paths) in Dictionary(grouping: sources, by: { ($0 as NSString).lastPa
 /// 번역 열쇠 → 소스의 한국어
 var used: [String: String] = [:]
 for path in sources.sorted() {
-    let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-    guard let data = try? Data(contentsOf: extractedFolder.appendingPathComponent("\(name).stringsdata")) else {
+    guard let data = try? Data(contentsOf: extracted(from: path)) else {
         problems.append("\(path): 컴파일러가 뽑은 글자가 없어요. .build 폴더를 지우고 다시 빌드해 주세요.")
         continue
     }
-    let entries = try JSONDecoder().decode(ExtractedStrings.self, from: data).tables.values.flatMap { $0 }
+    let entries: [ExtractedStrings.Entry]
+    do {
+        entries = try JSONDecoder().decode(ExtractedStrings.self, from: data).tables.values.flatMap { $0 }
+    } catch {
+        giveUp("\(extracted(from: path).path)의 형식이 달라요: \(error)")
+    }
     for entry in entries where hasKorean(entry.korean) || entry.value != nil {
         if let other = used[entry.key], other != entry.korean {
-            problems.append("\(path):\(entry.location.startingLine): 한 열쇠를 다른 문구에도 써요: \"\(entry.key)\"(\(other), \(entry.korean))")
+            problems.append("\(path):\(entry.location?.startingLine ?? 0): 한 열쇠를 다른 문구에도 써요: \"\(entry.key)\"(\(other), \(entry.korean))")
         }
         used[entry.key] = entry.korean
     }
-    let extracted = Set(entries.map { "\($0.location.startingLine) \(comparable($0.korean))" })
+    let translated = Set(entries.map { "\($0.location?.startingLine ?? 0) \(comparable($0.korean))" })
     let source = try String(contentsOfFile: path, encoding: .utf8)
     let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     for string in SourceScanner(source).strings where hasKorean(string.text) {
         let line = lines[string.line - 1]
         if line.contains("Log.") || line.contains("번역 안 함") { continue }
-        if !extracted.contains("\(string.line) \(comparable(string.text))") {
+        if translated.isDisjoint(with: [string.line, 0].map { "\($0) \(comparable(string.text))" }) {
             problems.append("\(path):\(string.line): 번역되지 않는 문구예요. String(localized:)로 감싸거나, 화면에 나오지 않으면 그 줄에 \"번역 안 함\"이라고 적어 주세요: \"\(string.text)\"")
         }
     }
