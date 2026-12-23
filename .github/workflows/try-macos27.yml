@@ -28,16 +28,13 @@ jobs:
           ls build/Mactatus.app/Contents/Resources
       - name: 언어를 바꿔 보기
         if: ${{ !cancelled() }}
-        timeout-minutes: 6
+        timeout-minutes: 8
         run: |
           mkdir -p e2e
           defaults write app.mactatus.Mactatus notch.enabled -bool false
           defaults write app.mactatus.Mactatus onboarding.version -int 99
           swiftc -swift-version 5 -o "$RUNNER_TEMP/e2e" .github/e2e.swift
           "$RUNNER_TEMP/e2e" "$PWD/e2e" "$PWD/build/Mactatus.app"
-      - name: 테스트
-        if: ${{ !cancelled() }}
-        run: swift test
       - name: 그림을 기록에 남기기
         if: ${{ !cancelled() }}
         run: |

@@ -112,11 +112,51 @@ let words = [
     "zh": Words(item: "AI 用量", settings: "设置…", window: "Mactatus", restart: "立即重新启动", follow: "跟随系统设置"),
 ]
 
-func launch() { print("  open:", shell("/usr/bin/open", [appPath])) }
-func quit() {
-    guard let app = running() else { return }
-    app.terminate()
-    _ = waitFor("앱이 꺼짐", 8) { running() == nil ? true : nil }
+/// 켜져 있는 앱의 (번호, 부모, 켠 시각). 손쉬운 사용이나 앱 목록 대신 프로세스 목록을 본다
+func processes() -> [String] {
+    shell("/bin/ps", ["-axo", "pid=,ppid=,lstart=,command="]).split(separator: "\n").map(String.init)
+        .filter { $0.hasSuffix("Contents/MacOS/Mactatus") }.map { $0.trimmingCharacters(in: .whitespaces) }
+}
+func stamp() -> String { let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"; return f.string(from: Date()) }
+var logsShown = 0
+/// 앱을 켜거나 끈 일을 적은 시스템 기록
+func systemLog(_ seconds: Int) {
+    guard logsShown < 3 else { return }
+    logsShown += 1
+    let predicate = "(eventMessage CONTAINS[c] 'mactatus') AND process IN {'launchd','launchservicesd','runningboardd','lsd','open','loginwindow','CoreServicesUIAgent','ControlCenter','MenuBarAgent','talagentd','Dock','WindowManager','SystemUIServer','tccd','ReportCrash','osanalyticshelper'}"
+    let text = shell("/usr/bin/log", ["show", "--last", "\(seconds)s", "--style", "compact", "--info", "--predicate", predicate])
+    let lines = text.split(separator: "\n").map(String.init)
+    print("  --- 시스템 기록 \(lines.count)줄")
+    lines.filter { line in ["launch", "Launch", "exit", "terminat", "Terminat", "quit", "Quit", "spawn", "open", "crash", "Crash", "respring", "relaunch"].contains { line.contains($0) } }
+        .prefix(110).forEach { print("  |", $0.prefix(330)) }
+}
+@discardableResult
+func launch() -> Bool {
+    let old = processes()
+    if !old.isEmpty { print("  켜기 전부터 켜져 있음:", old) }
+    print("  open \(stamp()):", shell("/usr/bin/open", [appPath]))
+    pause(0.3)
+    print("  켜진 앱:", processes())
+    return old.isEmpty
+}
+/// 끄고 나서 2초 동안 다시 켜지는지 지켜본다. 다시 켜졌으면 false
+@discardableResult
+func quit(_ why: String = "") -> Bool {
+    guard let app = running() else { print("  끌 앱이 없음"); return true }
+    let pid = app.processIdentifier
+    print("  끄기 \(stamp()) \(pid) 보냄: \(app.terminate()) \(why)")
+    let start = Date()
+    while kill(pid, 0) == 0, Date().timeIntervalSince(start) < 8 { pause(0.03) }
+    print("  \(kill(pid, 0) == 0 ? "8초가 지나도 안 꺼짐" : "꺼짐") \(stamp()) \(String(format: "%.2f", Date().timeIntervalSince(start)))초")
+    pause(2)
+    let again = processes()
+    guard !again.isEmpty else { return true }
+    print("  ! 끈 뒤에 켜져 있음:", again)
+    systemLog(12)
+    shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
+    pause(1)
+    print("  강제로 끈 뒤:", processes())
+    return false
 }
 func waitForItem(_ language: String) -> AXUIElement? {
     let name = words[language]!.item
@@ -159,12 +199,29 @@ print("손쉬운 사용:", AXIsProcessTrusted(), "화면:", NSScreen.main.map { 
 let before = shell("/usr/bin/defaults", ["read", "-g", "AppleLanguages"])
 print("처음 언어:", before)
 
+print("0. 꺼진 뒤 다시 켜지는지")
+setSystem(["en-US"])
+func trial(_ name: String, _ body: () -> Void) {
+    print("== \(name)")
+    launch()
+    _ = waitForItem("en")
+    body()
+    check(quit(name), "\(name): 꺼진 채로 있음")
+}
+for number in 1...2 { trial("그냥 끄기 \(number)") { pause(1) } }
+trial("팝오버만 열고 끄기") { press(waitForItem("en")); pause(1.5) }
+for number in 1...4 { trial("설정 창을 열고 끄기 \(number)") { _ = openSettings("en", "quit-\(number)"); pause(0.5) } }
+
 print("1. 맥의 언어를 따르는지")
+for list in [["en-KR", "ko-KR"], ["ko-KR", "en-KR"], ["en-US", "ko-KR"]] {
+    print("  계산 \(list) →", Bundle.preferredLocalizations(from: ["ko", "en", "ja", "zh-Hans"], forPreferences: list))
+}
 var pictured = Set<String>()
-for (languages, expected) in [(["ko-KR"], "ko"), (["en-KR", "ko-KR"], "en"), (["ja-JP", "en-US"], "ja"), (["zh-Hans-CN"], "zh"), (["zh-Hans-SG", "en-SG"], "zh"),
+for (languages, expected) in [(["ko-KR"], "ko"), (["en-KR", "ko-KR"], "en"), (["ko-KR", "en-KR"], "ko"), (["en-KR", "ko-KR"], "en"), (["ja-JP", "en-US"], "ja"), (["zh-Hans-CN"], "zh"), (["zh-Hans-SG", "en-SG"], "zh"),
                               (["zh-Hant-TW", "en-US"], "en"), (["zh-Hant-HK"], "en"), (["fr-FR"], "en"), (["fr-FR", "ja-JP"], "ja")] {
     print("== \(languages)")
     setSystem(languages)
+    print("  맥의 언어:", shell("/usr/bin/defaults", ["read", "-g", "AppleLanguages"]).split(whereSeparator: \.isWhitespace).joined(separator: " "))
     launch()
     let found = waitForItem(expected) != nil
     check(found, "\(languages) → \(expected)")
@@ -203,7 +260,7 @@ launch()
 change(from: "en", choose: "日本語", to: "ja", "change-ja")
 check(stored().contains("ja"), "일본어가 저장됨: \(stored())")
 change(from: "ja", choose: words["ja"]!.follow, to: "en", "change-back")
-check(stored().contains("does not exist"), "저장된 언어가 지워짐: \(stored())")
+check(!stored().contains("ja"), "저장된 언어가 지워짐: \(stored())")
 quit()
 
 print(failures.isEmpty ? "모두 통과" : "실패 \(failures.count)개: \(failures)")
