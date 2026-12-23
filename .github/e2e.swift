@@ -203,60 +203,48 @@ print("처음 언어:", before)
 setSystem(["en-US"])
 shell("/usr/bin/defaults", ["delete", bundleID, "AppleLanguages"])
 
-// MARK: 1. 꺼진 직후에 여는 시험(단추를 누르지 않고 셸만)
+// MARK: - 앱이 물려받은 환경 변수(이름과 크기만)
 
-/// 앱을 끄면서 셸로 다시 켠다. (꺼진 뒤 다시 보일 때까지 걸린 초, 셸이 남긴 글)
-func relaunch(_ script: String) -> (Double?, String) {
-    if running() == nil { shell("/usr/bin/open", [appPath]) }
-    _ = waitFor("켜진 앱", 8) { () -> Bool? in statusItems().count == 3 ? true : nil }
-    guard let app = running() else { return (nil, "켜진 앱 없음") }
-    let pid = app.processIdentifier
-    let output = "\(folder)/shell.txt"
-    FileManager.default.createFile(atPath: output, contents: nil)
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = ["-c", script, "sh", String(pid), appPath, "Mactatus"]
-    process.standardOutput = FileHandle(forWritingAtPath: output)
-    process.standardError = process.standardOutput
-    try? process.run()
-    app.terminate()
-    while kill(pid, 0) == 0 { usleep(2_000) }
-    let gone = Date()
-    var seconds: Double?
-    while seconds == nil, Date().timeIntervalSince(gone) < 5 {
-        if processes().contains(where: { !$0.hasPrefix("\(pid) ") }) { seconds = Date().timeIntervalSince(gone) } else { pause(0.02) }
+/// 켜져 있는 앱의 인자 수와 환경 변수. 값은 찍지 않는다
+func environmentSizes(_ pid: pid_t) -> (arguments: Int, entries: [(String, Int)], values: [String: String])? {
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+    var bytes = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0 else { return nil }
+    let count = Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) })
+    var index = 4
+    while index < size, bytes[index] != 0 { index += 1 }
+    while index < size, bytes[index] == 0 { index += 1 }
+    var strings: [String] = []
+    while index < size {
+        let start = index
+        while index < size, bytes[index] != 0 { index += 1 }
+        if index == start { break }
+        strings.append(String(decoding: bytes[start..<index], as: UTF8.self))
+        index += 1
     }
-    pause(1.2)
-    let count = processes().count
-    if count > 1 { print("  ✕ 앱이 \(count)개") ; failures.append("앱이 \(count)개") }
-    let text = (try? String(contentsOfFile: output, encoding: .utf8)) ?? ""
-    if seconds == nil, logsShown < 2 { logsShown += 1; systemLog(gone, before: 0.1, after: 1.5, lines: 70) }
-    return (seconds, text.replacingOccurrences(of: "\n", with: " / "))
+    let entries = strings.dropFirst(count).filter { $0.contains("=") }
+    var values: [String: String] = [:]
+    for entry in entries { let parts = entry.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false); values[String(parts[0])] = String(parts[1]) }
+    return (count, entries.map { (String($0.prefix { $0 != "=" }), $0.utf8.count) }, values)
 }
-let once = #"while kill -0 "$1" 2>/dev/null; do :; done; sleep 0.0; open "$2"; echo "open=$?""#
-let source = try! String(contentsOfFile: "App/Services/AppLanguage.swift", encoding: .utf8)
-let begin = source.range(of: "let script = \"\"\"\n")!, end = source.range(of: "\n            \"\"\"", range: begin.upperBound..<source.endIndex)!
-let real = String(source[begin.upperBound..<end.lowerBound])
-let quick = real.replacingOccurrences(of: "sleep 0.1; done", with: ":; done").replacingOccurrences(of: "open \"$2\"", with: "open \"$2\"; echo \"open=$?\"")
-print("고친 스크립트:\n\(real)")
-for (name, script, times) in [
-    ("한 번만 열기, 꺼진 직후", once.replacingOccurrences(of: "sleep 0.0; ", with: ""), 14),
-    ("한 번만 열기, 0.05초 뒤", once.replacingOccurrences(of: "sleep 0.0", with: "sleep 0.05"), 10),
-    ("한 번만 열기, 0.2초 뒤", once.replacingOccurrences(of: "sleep 0.0", with: "sleep 0.2"), 10),
-    ("고친 방법, 꺼진 직후", quick, 14),
-] {
-    var results: [String] = [], good = 0
-    for _ in 1...times {
-        let (seconds, text) = relaunch(script)
-        if seconds != nil { good += 1 }
-        results.append("\(seconds.map { String(format: "%.2f", $0) } ?? "안 켜짐")[\(text)]")
+var previous: [String: Int] = [:]
+func printEnvironment() {
+    guard let pid = running()?.processIdentifier, let (arguments, entries, values) = environmentSizes(pid) else { print("  환경 변수를 못 읽음"); return }
+    let total = entries.reduce(0) { $0 + $1.1 + 1 }
+    let repeated = Dictionary(grouping: entries, by: \.0).filter { $0.value.count > 1 }.map { "\($0.key)×\($0.value.count)" }
+    let sizes = Dictionary(entries, uniquingKeysWith: +)
+    let changed = sizes.filter { previous[$0.key] != $0.value }.map { "\($0.key): \(previous[$0.key] ?? 0)→\($0.value)" }.sorted()
+    let gone = previous.keys.filter { sizes[$0] == nil }.sorted()
+    print("  # 인자 \(arguments)개, 환경 변수 \(entries.count)개 \(total)바이트, 겹침 \(repeated), 바뀜 \(previous.isEmpty ? [] : changed), 없어짐 \(gone)")
+    if previous.isEmpty { print("  # 이름:", entries.map { "\($0.0)(\($0.1))" }.joined(separator: " ")) }
+    for (name, size) in sizes where size > 300 && (previous[name] ?? 0) != size {
+        let value = values[name] ?? ""
+        let kinds = Dictionary(grouping: value, by: { $0.isLetter || $0.isNumber ? "글자·숫자" : String($0) }).mapValues(\.count)
+        print("  # \(name)의 글자 종류: \(kinds.sorted { $0.value > $1.value }.prefix(6))")
     }
-    print("## \(name): \(times)번 가운데 \(good)번 켜짐")
-    results.forEach { print("   ", $0) }
-    if name.hasPrefix("고친") { check(good == times, "고친 방법은 모두 켜짐") }
+    previous = sizes
 }
-shell("/usr/bin/pkill", ["-9", "-x", "Mactatus"])
-pause(1)
 
 // MARK: 2. 고친 앱에서 단추 누르기
 
@@ -280,12 +268,16 @@ func change(from language: String, to next: String?, shows: String) -> Bool {
         systemLog(start, before: 0.3, after: 5)
         return false
     }
-    return waitForItem(shows) != nil
+    let item = waitForItem(shows)
+    printEnvironment()
+    return item != nil
 }
 launch()
+_ = waitForItem("en")
+printEnvironment()
 var now = "en"
 let round = ["ja", "ko", "zh", "en"]
-for (number, next) in (round + round + round + round + round + round).enumerated() {
+for (number, next) in (round + round + round + round + round).enumerated() {
     print("== \(number + 1). \(now) → \(next)")
     let ok = change(from: now, to: next, shows: next)
     check(ok, "\(number + 1). \(now) → \(next)")

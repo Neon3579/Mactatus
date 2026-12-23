@@ -1,4 +1,4 @@
-# 임시: 고친 "지금 다시 시작"을 macOS 27과 26에서 여러 번 눌러 본다(확인이 끝나면 지운다)
+# 임시: 다시 시작할 때마다 불어나는 환경 변수 찾기(확인이 끝나면 지운다)
 name: 임시 macOS 27
 on:
   push:
@@ -8,13 +8,13 @@ permissions:
   contents: read
 jobs:
   restart:
-    name: 다시 시작 ${{ matrix.os }}
+    name: 환경 변수 ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [xcode-27, macos-26-intel]
+        os: [macos-26-intel]
     steps:
       - uses: actions/checkout@v7
         with:
