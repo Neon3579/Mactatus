@@ -1,4 +1,5 @@
-//! 아일랜드의 자리와 높이: 주 모니터 위쪽 가운데의 자리, 바탕화면 높이와 맨 위 사이의 이동, 전체 화면 앱이 있을 때 숨기.
+//! 아일랜드의 자리와 높이: 주 모니터 위쪽 가운데의 자리, 다른 창과의 앞뒤 순서, 전체 화면 앱이 있을 때 숨기.
+//! 언제 앞으로 나오고 돌아가는지는 front.rs가 정한다.
 
 use mactatus_core::island::layout::TOP_GAP;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -6,12 +7,13 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTO
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SetTimer, SetWindowPos, ShowWindow, WS_EX_TOPMOST, WindowFromPoint,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SetWindowPos, ShowWindow, WS_EX_TOPMOST,
 };
 
 use crate::gfx::Gfx;
 
-use super::{Command, Island, IslandData, TIMER_HOVER, TIMER_LEAVE, TIMER_SINK};
+pub(super) use desktop::contains as is_desktop;
+use super::{Command, Island, IslandData, TIMER_HOVER, TIMER_LEAVE};
 
 /// 아일랜드 자리(주 모니터 위쪽 가운데, 물리 픽셀).
 #[derive(Clone, Copy)]
@@ -45,21 +47,6 @@ impl Placement {
 }
 
 impl Island {
-    /// 다른 창 뒤에 가려진 요약을 위해 GPU 엔진 카운터를 계속 열어 두지 않는다.
-    pub fn summary_visible(&self) -> bool {
-        if self.hidden || self.idle { return false; }
-        if self.wheel_preview && self.view.flash.is_none() { return true; }
-        // 일시적으로 펼칠 때마다 가려져 있던 요약용 카운터를 다시 열지 않는다.
-        // 시스템 탭은 별도로 상세 측정을 요청한다.
-        if self.view.expanded || self.animating || self.raised { return self.summary_visible; }
-        let p = &self.placement;
-        let offset = (self.width.value * p.scale * 0.4) as i32;
-        let y = p.top + (self.height.value * p.scale * 0.5) as i32;
-        [0, -offset, offset].into_iter().any(|dx| unsafe {
-            WindowFromPoint(POINT { x: p.center_x + dx, y }) == self.hwnd
-        })
-    }
-
     pub(super) fn evaluate_full_screen(&mut self, gfx: &Gfx, data: &IslandData) {
         let full = self.options.hide_in_full_screen && self.watch.as_ref().is_some_and(|watch| watch.is_full_screen(self.placement.monitor));
         if full == self.hidden {
@@ -72,8 +59,7 @@ impl Island {
             self.kill_timer(TIMER_LEAVE);
             self.surface = None;
             self.blur.reset();
-            self.clear_flash();
-            self.sink();
+            self.lower();
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             }
@@ -100,45 +86,6 @@ impl Island {
     /// 쓰는 중이라 내리면 안 됨: 마우스가 위에 있음 · 펼쳐짐 · 메뉴가 열림 · 키보드를 받음 · 알림을 보여주는 중.
     pub(super) fn busy(&self) -> bool {
         self.mouse_inside || self.view.expanded || self.pinned() || self.view.flash.is_some()
-    }
-
-    /// 바탕화면 높이에서 맨 위로 올린다. `for_flash`면 알림이 끝날 때 함께 내린다.
-    pub(super) fn raise(&mut self, for_flash: bool) {
-        if !self.options.on_desktop {
-            return;
-        }
-        if !self.raised {
-            self.raised = true;
-            self.raised_for_flash = for_flash;
-            self.apply_z_order();
-        } else if !for_flash {
-            self.raised_for_flash = false;
-        }
-        self.restart_sink();
-    }
-
-    /// 다시 바탕화면 높이로.
-    pub(super) fn sink(&mut self) {
-        self.blur.clear();
-        if self.wheel_preview {
-            self.stop_peek();
-            self.wheel_preview = false;
-            self.sync_hook();
-            self.commands.push(Command::VisibilityChanged);
-        }
-        self.kill_timer(TIMER_SINK);
-        if self.raised || (self.options.on_desktop && is_topmost(self.hwnd)) {
-            self.raised = false;
-            self.raised_for_flash = false;
-            self.apply_z_order();
-        }
-    }
-
-    /// 마지막으로 쓴 때부터 다시 센다.
-    pub(super) fn restart_sink(&self) {
-        if self.raised || self.wheel_preview {
-            unsafe { SetTimer(self.hwnd, TIMER_SINK, self.options.raise_ms, None) };
-        }
     }
 
     /// 지금 상태에 맞는 높이로 옮긴다: 맨 위(설정·올라옴) 또는 바탕화면 바로 위.
@@ -179,8 +126,10 @@ pub(super) fn is_topmost(hwnd: HWND) -> bool {
 /// 바탕화면 창 찾기.
 mod desktop {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GW_HWNDPREV, GetWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GA_ROOT, GW_HWNDPREV, GetAncestor, GetClassNameW, GetDesktopWindow, GetWindow};
     use windows::core::{PCWSTR, w};
+
+    use crate::win::from_wide;
 
     /// 바탕화면(아이콘이 있는 Progman). 탐색기가 꺼져 있으면 없다.
     pub fn window() -> Option<HWND> {
@@ -191,5 +140,16 @@ mod desktop {
     pub fn window_above(desktop: HWND, island: HWND) -> Option<HWND> {
         let above = unsafe { GetWindow(desktop, GW_HWNDPREV) }.ok().filter(|hwnd| !hwnd.is_invalid())?;
         Some(if above == island { island } else { above })
+    }
+
+    /// 바탕화면에 속한 창인지(아이콘 목록처럼 그 안의 창도). 아무 창도 없는 곳은 바탕화면으로 본다.
+    pub fn contains(hwnd: HWND) -> bool {
+        let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+        if root.is_invalid() || root == unsafe { GetDesktopWindow() } {
+            return true;
+        }
+        let mut name = [0u16; 32];
+        let length = unsafe { GetClassNameW(root, &mut name) }.max(0) as usize;
+        matches!(from_wide(&name[..length]).as_str(), "Progman" | "WorkerW")
     }
 }

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mactatus_core::island::downloads::{DownloadItem, RateMeter, final_name, is_partial};
+use mactatus_core::island::downloads::{DownloadItem, RateMeter, final_name, is_partial, is_worth_showing};
 use mactatus_core::metrics::format;
 use mactatus_core::{log, t};
 use windows::Win32::Foundation::HWND;
@@ -31,6 +31,8 @@ struct Tracker {
     bytes: u64,
     last_growth: Instant,
     started: Instant,
+    /// 받기 시작한 것을 이미 보여줬는지(앱을 켜기 전부터 받던 것은 보여주지 않는다)
+    shown: bool,
 }
 
 pub struct Downloads {
@@ -69,6 +71,7 @@ impl Downloads {
                     downloads.seen(&path);
                 }
             }
+            downloads.partials.values_mut().for_each(|tracker| tracker.shown = true);
         }
         downloads.update();
         downloads.scan_recent();
@@ -155,7 +158,7 @@ impl Downloads {
         let now = Instant::now();
         let mut meter = RateMeter::new(Duration::from_secs(5));
         meter.add(now - self.clock, bytes);
-        self.partials.insert(path.to_owned(), Tracker { meter, bytes, last_growth: now, started: now });
+        self.partials.insert(path.to_owned(), Tracker { meter, bytes, last_growth: now, started: now, shown: false });
         if !self.polling {
             self.polling = unsafe { SetTimer(self.hwnd, TIMER_DOWNLOADS, 1_000, None) } != 0;
         }
@@ -180,7 +183,16 @@ impl Downloads {
                 let _ = KillTimer(self.hwnd, TIMER_DOWNLOADS);
             }
         }
+        // 한동안 받고 있는 파일은 받기 시작한 것을 한 번 보여준다
+        let mut started = false;
+        for (path, tracker) in &mut self.partials {
+            if !tracker.shown && is_worth_showing(path, now - tracker.started) {
+                tracker.shown = true;
+                started = true;
+            }
+        }
         self.update();
+        if started { signals.push(Signal::Glance(Tab::Downloads)); }
         signals.push(Signal::Changed);
     }
 

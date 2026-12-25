@@ -781,7 +781,7 @@ impl App {
         }
     }
 
-    /// 모듈이 남긴 것을 아일랜드에 넘긴다(다시 그리기·잠깐 알림).
+    /// 모듈이 남긴 것을 아일랜드에 넘긴다(다시 그리기·바뀐 내용 보여주기·잠깐 알림).
     fn module_signals(&mut self) {
         let signals = self.modules.take_signals();
         if signals.is_empty() {
@@ -791,6 +791,9 @@ impl App {
         for signal in signals {
             match signal {
                 Signal::Changed => changed = true,
+                Signal::Glance(tab) => {
+                    self.island_call(|island, gfx, data| island.glance(gfx, data, tab));
+                }
                 Signal::Flash(flash) => {
                     self.island_call(|island, gfx, data| island.flash(gfx, data, flash));
                 }

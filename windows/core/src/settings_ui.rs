@@ -91,6 +91,7 @@ pub enum RowId {
     ClipboardGrid,
     Hotzone,
     IslandAlerts,
+    IslandChanges,
     Preview,
     SummaryPreset,
     Summary(usize),
@@ -349,6 +350,7 @@ fn toggle_slot(id: RowId, settings: &mut Settings) -> Option<&mut bool> {
         RowId::ClipboardGrid => &mut settings.clipboard_grid,
         RowId::Hotzone => &mut settings.island_hotzone,
         RowId::IslandAlerts => &mut settings.island_alerts,
+        RowId::IslandChanges => &mut settings.island_changes,
         RowId::Preview => &mut settings.island_preview,
         RowId::Rings => &mut settings.island_rings,
         RowId::Colors => &mut settings.island_colors,
@@ -390,6 +392,8 @@ pub fn is_enabled(id: RowId, settings: &Settings) -> bool {
         RowId::SystemIconStyle => settings.system_icon_enabled,
         RowId::Opacity => matches!(settings.island_theme, 1 | 2 | 5),
         RowId::IslandAlerts => island && settings.island_hotzone,
+        // 늘 맨 위에 있으면 그 자리에서 바뀌어서 앞으로 나올 일이 없다
+        RowId::IslandChanges => island && settings.island_hotzone && settings.island_alerts && settings.island_on_desktop,
         RowId::Preview | RowId::NotificationsQuietMode => island && settings.island_hotzone && settings.island_alerts && settings.notifications_enabled,
         RowId::Hotzone | RowId::SummaryPreset | RowId::Summary(_) | RowId::SummaryPeriod(_) | RowId::Rings | RowId::Colors
         | RowId::Guide
@@ -566,12 +570,17 @@ fn island(page: &mut Builder, environment: &Environment) {
     page.section(t!("표시"));
     page.toggle(RowId::Island, t!("다이나믹 아일랜드 보이기"), Some(t!("주 모니터 위쪽 가운데에 시스템 지표와 AI 사용량 등을 모아 보여줘요.")));
     page.toggle(RowId::HideInFullScreen, t!("전체 화면 앱에서는 숨기기"), Some(t!("게임·동영상·발표 화면을 가리지 않아요.")));
-    page.toggle(RowId::OnDesktop, t!("바탕화면에 두기"), Some(t!("끄면 항상 다른 창 위에 표시해요.")));
-    page.choice(RowId::RaiseSeconds, t!("다른 창 뒤로 돌아가기"), Some(t!("마지막으로 사용한 시점부터 계산해요.")), true);
+    page.toggle(RowId::OnDesktop, t!("바탕화면에 두기"), Some(t!("평소에는 다른 창 뒤에 있다가 필요할 때만 잠깐 나와요. 끄면 항상 맨 위에 표시해요.")));
+    page.choice(
+        RowId::RaiseSeconds,
+        t!("다른 창 뒤로 돌아가기"),
+        Some(t!("휠로 부른 요약은 마지막으로 사용한 뒤 이만큼 지나면 돌아가요.")),
+        true,
+    );
 
     page.section(t!("마우스와 키보드"));
     page.toggle(RowId::Hotzone, t!("상단 휠 호출"), Some(t!("화면 위쪽 중앙에서 휠을 내리면 요약이 열리고 올리면 닫혀요. 끄면 자동 알림도 꺼져요.")));
-    page.toggle(RowId::HoverExpand, t!("마우스를 올리면 펼치기"), Some(t!("휠로 불러온 요약은 항상 클릭해야 펼쳐져요.")));
+    page.toggle(RowId::HoverExpand, t!("마우스를 올리면 펼치기"), Some(t!("다른 창 앞으로 잠깐 나온 요약은 클릭해야 펼쳐져요.")));
     let hotkey = page.settings.island_hotkey;
     page.row(
         RowId::Hotkey,
@@ -607,11 +616,16 @@ fn summary(page: &mut Builder) {
 fn notifications(page: &mut Builder) {
     page.section(t!("아일랜드 알림"));
     let hint = if page.settings.island_hotzone {
-        t!("Windows 알림은 5초 뒤 닫혀요. 밀어서 닫거나 클릭해 앱을 열 수 있어요.")
+        t!("Windows 알림은 기본 5초 뒤 닫혀요. 밀어서 닫거나 클릭해 앱을 열 수 있어요.")
     } else {
         t!("다이나믹 아일랜드에서 상단 휠 호출을 켜야 사용할 수 있어요.")
     };
     page.toggle(RowId::IslandAlerts, t!("알림 자동 표시"), Some(hint));
+    page.nested_toggle(
+        RowId::IslandChanges,
+        t!("바뀐 내용 잠깐 보여주기"),
+        Some(t!("새 곡이 나오거나 다운로드를 시작하면 요약이 잠깐 앞으로 나와요.")),
+    );
 
     page.section(t!("Windows 알림"));
     page.toggle(
@@ -693,7 +707,7 @@ mod tests {
             }
         }
         // 시작 프로그램 열기는 꺼져 있을 때만 보인다
-        assert_eq!(seen.len(), 56);
+        assert_eq!(seen.len(), 57);
     }
 
     #[test]
@@ -865,8 +879,12 @@ fn summary_slots_swap_and_hotzone_gates_alerts() {
     assert!(choose(RowId::Summary(0), 3, &mut s));
     assert_eq!(s.island_slots, [3, 2, 1, 0]);
     assert!(!choose(RowId::Summary(4), 1, &mut s));
+    assert!(is_enabled(RowId::IslandChanges, &s));
+    assert!(!is_enabled(RowId::IslandChanges, &Settings { island_alerts: false, ..s.clone() }));
+    assert!(!is_enabled(RowId::IslandChanges, &Settings { island_on_desktop: false, ..s.clone() }), "늘 맨 위면 나올 일이 없음");
     set_toggle(RowId::Hotzone, false, &mut s);
     assert!(!is_enabled(RowId::IslandAlerts, &s));
+    assert!(!is_enabled(RowId::IslandChanges, &s));
     assert!(!is_enabled(RowId::Preview, &s));
     assert!(is_enabled(RowId::Hotkey, &s));
 }

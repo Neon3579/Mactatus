@@ -9,8 +9,8 @@ Mactatus puts system metrics, AI usage limits, music controls, downloads, notifi
 ### Run on Windows 11 x64
 
 1. Download the Windows x64 ZIP from [Releases](https://github.com/Neon3579/Mactatus/releases). Extract the entire archive to a folder you plan to keep, then run `Mactatus.exe`. A short guide opens on the first start; reopen it from **Settings → General**.
-2. Press **Ctrl+Alt+I** to toggle the island. Hover over an icon to see its name. Scroll down at the top center of the main display to bring the summary forward. Click an item to open its tab or click outside to collapse. Right-click a tray icon and choose **Settings** for settings.
-3. To see notifications from other apps, allow notification access when Windows asks. Preview cards fit the visible content, up to three body lines and 412×128 DIP. Cards close after five seconds, even while hovered. Swipe left, right or up to dismiss a card, or click to open its app. Turning previews off hides the title and body. Notification text stays in memory.
+2. The island normally stays behind your other windows. It comes to the front briefly when you scroll down at the top center of the main display, when a notification arrives, or when a new song or download starts, and then goes back. Click an item in the summary to open its tab, or click outside to collapse. Press **Ctrl+Alt+I** to toggle the island at any time. Hover over an icon to see its name. Right-click a tray icon and choose **Settings** for settings. To always see the island, turn off **Keep on the desktop** in **Settings → Dynamic Island**.
+3. To see notifications from other apps, allow notification access when Windows asks. Preview cards fit the visible content, up to three body lines and 412×128 DIP. Cards close after five seconds, even while hovered, or later if you chose a longer notification time in the Windows accessibility settings. Swipe left, right or up to dismiss a card, or click to open its app. Turning previews off hides the title and body. Notification text stays in memory.
 
 In **Settings → Summary**, select an AI service and set its limit below the slot. Choose **5-hour**, **Weekly** or **Auto (highest usage)**. The one-line summary shows the service name and percentage. A dash means the selected limit is unavailable.
 
@@ -38,7 +38,7 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 
 | 어디 | 하는 일 |
 |---|---|
-| 다이나믹 아일랜드 — 미니 | 기본 요약은 CPU·RAM·GPU 사용률. 최대 네 칸에 배터리나 Claude·Codex·Antigravity의 한도 사용률도 선택할 수 있다. 재생 중인 음악·받는 중인 파일이 있으면 그것. 잠깐 알림: 한도 알림, 다른 앱의 Windows 알림, 다운로드 끝남, 스크린샷, 블루투스 연결·끊김, Caps Lock·충전·에너지 절약·(켜면) 볼륨 |
+| 다이나믹 아일랜드 — 미니 | 기본 요약은 CPU·RAM·GPU 사용률. 최대 네 칸에 배터리나 Claude·Codex·Antigravity의 한도 사용률도 선택할 수 있다. 재생 중인 음악·받는 중인 파일이 있으면 그것. 새 곡이 나오거나 다운로드를 시작하면 잠깐 앞으로 나와 보여 준다. 잠깐 알림: 한도 알림, 다른 앱의 Windows 알림, 다운로드 끝남, 스크린샷, 블루투스 연결·끊김, Caps Lock·충전·에너지 절약·(켜면) 볼륨 |
 | 다이나믹 아일랜드 — 펼침 | 탭: **AI 사용량**(서비스별 한도 막대·리셋까지 남은 시간, 새로 고침) · **시스템**(CPU 그래프·많이 쓰는 프로그램, 메모리, GPU·네트워크, 디스크, 배터리) · **알림**(알림 센터의 최근 알림) · **음악**(앨범아트·재생 위치·이전·재생·다음) · **다운로드**(받는 중·최근 파일) · **파일 트레이**(끌어 놓은 파일, 끌어서 꺼내기) · **클립보드**(최근 스크린샷 8장과 기록을 함께 검색, 누르면 다시 복사) · **블루투스**(연결된 기기·배터리). 설정에서 끈 기능의 탭은 없고, 블루투스 탭은 블루투스 어댑터가 있을 때만 |
 | 알림 영역 아이콘 두 개 | AI 사용량 · 시스템 리소스(각각 설정에서 끌 수 있음). 누르면 그 탭으로 아일랜드를 펼치고(열려 있으면 접음), 오른쪽 클릭하면 메뉴(다이나믹 아일랜드 펼치기 · 지금 새로 고침 · 설정… · Mactatus 종료) |
 | 설정 창 | 일반 · AI 사용량 · 시스템 리소스 · 다이나믹 아일랜드 · 요약 화면 · 테마 및 모양 · 알림 · 파일 및 미디어 · 클립보드. 아일랜드의 톱니바퀴를 누르면 현재 탭과 관련된 설정이 열린다. 변경 사항은 바로 저장된다. 일반 → 사용 안내에서 첫 실행 안내를 다시 볼 수 있다 |
@@ -49,12 +49,15 @@ macOS판 Mactatus를 Windows로 옮긴 앱이다. 화면 위쪽 가운데의 **�
 
 - 처음 켜면 여는 방법을 알려 주는 **사용 안내**가 펼쳐진다. 마우스가 벗어나거나 다른 창을 눌러도 접히지 않는다. [시작하기]·Esc·단축키로 닫거나 다른 탭으로 넘어가면 다음부터 저절로 뜨지 않는다.
 - 글자가 없는 버튼(탭·톱니·새로 고침 등)은 마우스를 0.5초 올려 두거나 Tab 키로 옮겨 가면 이름이 뜬다.
-- 기본적으로 작업 창 뒤에 둔다. **Ctrl+Alt+I**로 바로 펼치거나 접는다. 주 모니터 상단 중앙 200×4 DIP 안에서 휠을 내리면 요약만 맨 위로 올라오고 휠을 올리면 돌아간다. 이 영역에 마우스를 옮기거나 클릭하는 것만으로 호출하지 않는다. 가려진 요약은 0.18초 동안 내려온다. 휠로 올린 요약은 마우스를 올려도 펼쳐지지 않는다. 원하는 항목을 클릭하면 해당 탭이 열린다. 사용하지 않으면 설정 시간(기본 5초) 뒤에 돌아간다.
-- 펼치면 아일랜드가 맨 위에 있고, 기본 설정에서는 접힘 애니메이션이 끝나면 작업 창 뒤로 돌아간다. Windows 알림 카드는 마우스를 올려 두어도 5초 뒤 닫힌다. 좌우 또는 위로 밀면 기록을 남기고 카드만 닫으며, 클릭하면 해당 앱을 연다. 일반 요약의 클릭·마우스 올림은 가리킨 항목, 단축키는 현재 미리보기(알림·다운로드·재생 중인 미디어·첫 요약 항목)에 맞는 탭을 연다.
+- 평소에는 바탕화면 바로 위, 다른 창 뒤에 있다. 앞으로 나오는 때는 네 가지다: 상단 휠, 알림, 바뀐 내용(새 곡·다운로드 시작), 펼치기. 가려져 있었으면 위에서 0.18초 동안 내려오고, 볼일이 끝나면 같은 길로 올라가며 사라진다. 올라가는 동안의 클릭은 아래 창이 받는다. 바탕화면에 보이고 있었으면 오르내리지 않고 그 자리에서 바뀐다. 늘 보이게 하려면 설정 → 다이나믹 아일랜드 → ‘바탕화면에 두기’를 끈다.
+- **Ctrl+Alt+I**로 바로 펼치거나 접는다. 주 모니터 상단 중앙 200×4 DIP 안에서 휠을 내리면 요약이 나오고, 휠을 올리거나 다른 곳을 클릭하면 돌아간다. 쓰지 않으면 설정 시간(기본 5초) 뒤에 돌아간다. 나와 있는 알림도 같은 자리에서 휠을 올리면 돌아간다. 이 영역에 마우스를 옮기거나 클릭하는 것만으로 호출하지 않는다.
+- 새 곡과 다운로드 시작은 3초 동안 보여 준다. 그 곡이나 영상을 보고 있거나(맨 앞 창의 제목으로 안다) 2초 안에 끝나는 다운로드면 나오지 않는다. 설정 → 알림 → ‘바뀐 내용 잠깐 보여주기’에서 끌 수 있다. 클립보드에 복사할 때는 너무 잦아서 나오지 않는다.
+- 앞으로 나온 요약은 다른 창 위에 있으므로 마우스를 올려도 펼쳐지지 않는다. 원하는 항목을 클릭하면 해당 탭이 열린다.
+- 펼치면 아일랜드가 맨 위에 있고, 기본 설정에서는 접힘 애니메이션이 끝나면 작업 창 뒤로 돌아간다. Windows 알림 카드는 마우스를 올려 두어도 5초 뒤 닫힌다. Windows 설정 → 접근성 → 시각 효과에서 알림을 더 오래 보기로 했으면 그 시간만큼 보여 준다. 좌우 또는 위로 밀면 기록을 남기고 카드만 닫으며, 클릭하면 해당 앱을 연다. 보던 카드가 다른 종류의 알림이나 Caps Lock 표시에 밀리면 그것이 끝난 뒤 이어서 보여 준다. 일반 요약의 클릭·마우스 올림은 가리킨 항목, 단축키는 현재 미리보기(알림·다운로드·재생 중인 미디어·첫 요약 항목)에 맞는 탭을 연다.
 - 설정 → 요약 화면에서 시스템·노트북·AI 사용량·CPU와 메모리·날짜와 시계 프리셋을 고르거나 직접 네 칸을 구성한다. 시계는 PC의 현지 시각을 24시간제로 보여 주고, 날짜는 월/일 순서다. VRAM은 전용 메모리 사용량, 디스크는 시스템 볼륨 사용률, ↓↑는 송수신 합산 속도다. 음악을 한 칸에 지정하면 재생 중에도 나머지 항목이 유지된다. 설정 미리보기의 숫자는 예시다.
 - 요약 항목에 AI 서비스를 선택하면 바로 아래에서 해당 서비스의 한도 기준을 자동·5시간·주간 중에 고를 수 있다. 자동은 사용률이 가장 높은 한도를 선택한다. 기준은 서비스별로 저장하고 요약에는 서비스 이름과 사용률만 한 줄로 보여 준다. 선택한 기간의 데이터가 없으면 —로 표시한다.
 - 바탕화면에 보이는 요약에 0.2초 마우스를 올리거나 눌러 펼친다. 마우스가 벗어나면 0.4초 뒤 접는다. 키보드로 열었거나 메뉴 사용 중이면 유지한다. 펼친 상태에서 바깥을 클릭하면 즉시 접히고 클릭한 창이 입력을 받는다. 메뉴와 파일 끌기 중에는 접히지 않는다.
-- 상단 휠 호출을 끄면 아일랜드의 알림 자동 표시도 꺼진다. 바깥 클릭으로 접기는 계속 동작한다. 키보드와 알림 영역 아이콘은 계속 쓸 수 있다. Windows 알림 카드는 내용과 줄바꿈에 따라 최대 412×128 DIP까지 커지고 본문은 세 줄까지 표시한다. Windows 알림 미리보기를 끄면 자동 표시에는 앱 이름만 보인다. 설정 → 알림 → ‘Windows 배너 숨기기’를 켜면 알림을 읽을 수 있는 동안 앱별 배너를 숨긴다. 알림 센터와 소리 설정은 유지한다.
+- 상단 휠 호출을 끄면 아일랜드의 알림 자동 표시와 바뀐 내용 보여주기도 꺼진다. 바깥 클릭으로 접기는 계속 동작한다. 키보드와 알림 영역 아이콘은 계속 쓸 수 있다. Windows 알림 카드는 내용과 줄바꿈에 따라 최대 412×128 DIP까지 커지고 본문은 세 줄까지 표시한다. Windows 알림 미리보기를 끄면 자동 표시에는 앱 이름만 보인다. 설정 → 알림 → ‘Windows 배너 숨기기’를 켜면 알림을 읽을 수 있는 동안 앱별 배너를 숨긴다. 알림 센터와 소리 설정은 유지한다.
 - 클립보드에서 카드·목록을 전환하고 종류별로 거른다. 키보드로 열었을 때 Ctrl+F로 검색하고 화살표 키로 항목을 이동한다. Space로 미리보기를 열고 Esc로 닫는다. 고정하지 않은 기록을 한꺼번에 지울 때는 그 자리에서 한 번 묻는다. 기록을 지워도 스크린샷 원본은 남는다. 최근 스크린샷과 10초 미만 차이로 복사한 동일 파일은 한 장으로 표시하고, 우클릭으로 원본 폴더를 연다. 스크린샷 파일의 휴지통 이동은 파일 우클릭 메뉴에서 별도로 실행한다.
 - 테마 및 모양에서 배경색·강조색과 불투명도를 지정할 수 있다. 밝거나 어두운 바탕 위에서도 글자를 읽을 수 있도록 표시할 때 불투명도와 글자색을 보정한다. Liquid Glass는 반투명 표면과 반사 테두리를 그린다. 지원되는 Windows 11에서는 Windows 합성기로 아일랜드의 둥근 윤곽 안쪽에 실시간 배경 흐림을 적용한다. 유리 테마는 배경 밝기에 맞춰 글자색을 정하려고 창 아래 한 줄에서 8개 지점의 밝기를 읽는다. 화면 이미지를 저장하거나 전송하지 않는다. 고대비·절전 중이거나 블러를 사용할 수 없으면 배경 효과를 생략한다. 굴절은 지원하지 않는다.
 - 알림 영역 아이콘·메뉴·두 번째 실행으로 열면 키보드로 다룰 수 있다: Tab·Shift+Tab(이동), Ctrl+Tab 또는 탭 단추에서 ←·→(탭 바꾸기), Enter·스페이스(누르기), Esc(접기). 접으면 원래 쓰던 창에 키보드를 돌려준다
@@ -193,7 +196,7 @@ windows/
 ├─ releases/                 릴리즈 설명 글(버전마다 하나)
 ├─ core/                     Windows API 없는 부분(어디서나 cargo test)
 │  └─ src/                   사용량 파서·조회·알림 계획, 측정 계산·표시 형식, 설정·설정 화면 항목(settings_ui),
-│                            단축키 글자, 아일랜드 규칙(크기·사용 안내·음악·다운로드·트레이·클립보드·블루투스),
+│                            단축키 글자, 아일랜드 규칙(크기·앞으로 나오는 시간·사용 안내·음악·다운로드·트레이·클립보드·블루투스),
 │                            화면 글자의 번역(i18n, 번역표는 i18n/tables)
 └─ app/                      Win32 앱
    ├─ build.rs · mactatus.manifest     실행 파일 리소스
@@ -201,6 +204,7 @@ windows/
       ├─ app.rs                         숨은 메시지 창 · 알림 영역 · 조회·측정·아일랜드·모듈·설정 연결 · 단축키
       ├─ island/                        다이나믹 아일랜드
       │  ├─ mod.rs                      창 만들기 · 앱이 부르는 것 · 창 메시지와 타이머 나누기 · 탭 바꾸기
+      │  ├─ front.rs                    앞으로 나오고 돌아가는 규칙(휠·알림·바뀐 내용·펼치기 공통)
       │  ├─ place.rs · motion.rs        자리와 높이(바탕화면/맨 위)·전체 화면 숨김 · 용수철과 장면
       │  ├─ paint.rs · flash.rs         크기 재기와 그리기(레이어드 창·스냅숏) · 일시 알림
       │  ├─ pointer.rs · keyboard.rs    마우스와 끌어 놓기 · 단축키·포커스·검색 글자

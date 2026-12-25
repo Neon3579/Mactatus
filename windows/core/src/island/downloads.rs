@@ -9,6 +9,9 @@ use crate::fmt;
 
 const PARTIAL_EXTENSIONS: [&str; 5] = [".crdownload", ".part", ".partial", ".download", ".opdownload"];
 const UNCONFIRMED_PREFIXES: [&str; 4] = ["Unconfirmed ", "확인되지 않음 ", "未確認 ", "未确认 "];
+/// 이만큼 받고 있으면 받기 시작한 것을 보여준다. 이름을 아직 모르면 정해질 때까지 조금 더 기다린다
+const SHOW_AFTER: Duration = Duration::from_secs(2);
+const SHOW_UNNAMED_AFTER: Duration = Duration::from_secs(5);
 
 /// 아직 받는 중인 파일 이름인지.
 pub fn is_partial(path: &str) -> bool {
@@ -27,6 +30,11 @@ pub fn final_name(path: &str) -> Option<String> {
         return None;
     }
     Some(name.to_owned())
+}
+
+/// 받기 시작한 파일을 잠깐 보여줄 때가 됐는지(금방 끝나는 파일은 다 받은 뒤에만 알린다).
+pub fn is_worth_showing(path: &str, elapsed: Duration) -> bool {
+    elapsed >= if final_name(path).is_some() { SHOW_AFTER } else { SHOW_UNNAMED_AFTER }
 }
 
 /// 받는 중인 파일 하나(크기와 속도만 안다. 전체 크기는 브라우저만 알아서 진행률은 없다).
@@ -85,6 +93,15 @@ mod tests {
         assert_eq!(final_name("未確認 958315.crdownload"), None, "일본어 Chrome");
         assert_eq!(final_name("未确认 958315.crdownload"), None, "중국어 Chrome");
         assert_eq!(final_name(".crdownload"), None, "이름 없음");
+    }
+
+    #[test]
+    fn shows_only_downloads_that_take_a_while() {
+        let shown = |path, seconds| is_worth_showing(path, Duration::from_secs(seconds));
+        assert!(!shown("setup.exe.crdownload", 1), "금방 끝날 수도 있음");
+        assert!(shown("setup.exe.crdownload", 2));
+        assert!(!shown("Unconfirmed 958315.crdownload", 2), "이름이 정해지기를 기다림");
+        assert!(shown("Unconfirmed 958315.crdownload", 5), "끝내 안 정해져도 받는 중인 것은 알림");
     }
 
     #[test]

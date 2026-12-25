@@ -1,4 +1,4 @@
-//! 아일랜드의 움직임: 펼치기·접기의 용수철, 내용이 나타나고 사라짐, 상단 휠로 부른 요약이 내려오는 장면.
+//! 아일랜드의 움직임: 펼치기·접기의 용수철, 내용이 나타나고 사라짐, 장면마다 다시 그리기.
 
 use std::time::Instant;
 
@@ -7,14 +7,10 @@ use windows::Win32::UI::WindowsAndMessaging::SetTimer;
 use crate::gfx::Gfx;
 use crate::spring::Spring;
 
-use super::{Command, Island, IslandData, TIMER_FRAME_BACKUP, TIMER_HOVER};
+use super::{Island, IslandData, TIMER_FRAME_BACKUP};
 
 /// 내용이 나타나거나 사라지는 시간
 const REVEAL_SECONDS: f32 = 0.28;
-
-pub(super) fn peek_progress(seconds: f32) -> f32 {
-    1.0 - (1.0 - seconds / 0.18).clamp(0.0, 1.0).powi(3)
-}
 
 /// 0~1 사이를 일정한 속도로 움직이는 값(내용이 나타나고 사라짐).
 pub(super) struct Fade {
@@ -36,34 +32,6 @@ impl Fade {
 }
 
 impl Island {
-    pub(super) fn begin_peek(&mut self, gfx: &Gfx, data: &IslandData) {
-        self.kill_timer(TIMER_HOVER);
-        if self.wheel_preview { return; }
-        let slide = self.options.on_desktop && !self.raised && !self.reduced_motion
-            && !self.animating && self.view.flash.is_none() && !self.summary_visible();
-        self.wheel_preview = true;
-        self.sink_when_settled = false;
-        if slide {
-            self.measure(gfx, data);
-            self.width.snap(self.view.compact_width);
-            self.height.snap(self.view.compact_height);
-            self.peek = Some(Instant::now());
-            self.request_frame();
-            self.render(gfx, data);
-        }
-        self.raise(false);
-        if !self.raised { self.restart_sink(); }
-        self.sync_hook();
-        if !slide { self.render_if_settled(gfx, data); }
-        self.commands.push(Command::VisibilityChanged);
-    }
-
-    pub(super) fn stop_peek(&mut self) {
-        if self.peek.take().is_some() {
-            self.painted_key = None;
-        }
-    }
-
     /// 지금 상태의 모양 크기로 움직인다(동작 줄이기·숨김이면 바로).
     pub(super) fn animate_to(&mut self, gfx: &Gfx, data: &IslandData, animate: bool) {
         let (width, height) = self.target_size();
@@ -74,13 +42,13 @@ impl Island {
             self.width.snap(width);
             self.height.snap(height);
             self.reveal.snap();
-            self.stop_animation();
+            self.stop_animation(gfx, data);
             self.render(gfx, data);
             return;
         }
         if self.width.is_settled() && self.height.is_settled() && self.reveal.value == self.reveal.target {
             if !self.animating && !self.view.expanded {
-                self.finish_collapse();
+                self.finish_collapse(gfx, data);
             }
             self.render_if_settled(gfx, data);
             return;
@@ -93,25 +61,20 @@ impl Island {
         }
     }
 
-    fn stop_animation(&mut self) {
+    fn stop_animation(&mut self, gfx: &Gfx, data: &IslandData) {
         self.animating = false;
         if !self.view.expanded {
             // 닫히는 장면까지는 탭을 남기고, 이후에는 숨겨진 본문 측정도 멈춘다.
             self.view.selected = None;
             self.surface = None;
-            self.finish_collapse();
+            self.finish_collapse(gfx, data);
         }
     }
 
-    /// 접기가 끝남: 맨 위에 두었던 아일랜드를 바탕화면 높이로 내린다(접는 사이에 알림이 왔으면 알림이 끝날 때).
-    fn finish_collapse(&mut self) {
-        if !std::mem::take(&mut self.sink_when_settled) {
-            return;
-        }
-        if self.view.flash.is_some() {
-            self.raised_for_flash = self.raised;
-        } else {
-            self.sink();
+    /// 접기가 끝남: 맨 위에 두었던 아일랜드가 돌아간다(접는 사이에 알림이 왔으면 알림이 끝날 때).
+    fn finish_collapse(&mut self, gfx: &Gfx, data: &IslandData) {
+        if std::mem::take(&mut self.sink_when_settled) {
+            self.go_back(gfx, data);
         }
     }
 
@@ -122,25 +85,31 @@ impl Island {
     }
 
     pub(super) fn needs_frame(&self) -> bool {
-        self.animating || self.peek.is_some() || self.view.interaction.notice_hover.is_active()
+        self.animating || self.slide.is_some() || self.view.interaction.notice_hover.is_active()
     }
 
     pub(super) fn frame(&mut self, gfx: &Gfx, data: &IslandData) {
         self.kill_timer(TIMER_FRAME_BACKUP);
         if !self.needs_frame() { return; }
 
-        if self.peek.is_some_and(|start| start.elapsed().as_secs_f32() >= 0.18) {
-            self.stop_peek();
+        let now = Instant::now();
+        if let Some(slide) = self.slide.filter(|slide| slide.is_over(now)) {
+            if slide.is_leaving() {
+                // 다 사라진 뒤에 바탕화면 높이로 내려놓고 평소 요약으로 되돌린다
+                self.settle(gfx, data, false);
+                return;
+            }
+            self.slide = None;
             self.evaluate_full_screen(gfx, data);
         }
-        self.view.interaction.notice_hover.tick(Instant::now());
-        if self.animating { self.step_animation(); }
+        self.view.interaction.notice_hover.tick(now);
+        if self.animating { self.step_animation(gfx, data); }
         // 그리는 동안 다음 수직 귀선을 기다리고, 동시 효과는 한 번에 그린다.
         if self.needs_frame() { self.request_frame(); }
         self.render(gfx, data);
     }
 
-    fn step_animation(&mut self) {
+    fn step_animation(&mut self, gfx: &Gfx, data: &IslandData) {
         let now = Instant::now();
         let seconds = (now - self.last_step).as_secs_f32();
         self.last_step = now;
@@ -156,20 +125,13 @@ impl Island {
         if !fading && ((!moving_width && !moving_height) || (settled(&self.width) && settled(&self.height))) {
             self.width.snap(self.width.target);
             self.height.snap(self.height.target);
-            self.stop_animation();
+            self.stop_animation(gfx, data);
         } else if !self.view.expanded && !fading
             && (self.width.value - self.width.target).abs() < 1.0
             && (self.height.value - self.height.target).abs() < 1.0
         {
-            // 줄어드는 모습은 끝남: 1 DIP 안쪽의 남은 출렁임 때문에 탭 줄을 더 가리지 않게 먼저 내린다
-            self.finish_collapse();
+            // 줄어드는 모습은 끝남: 1 DIP 안쪽의 남은 출렁임 때문에 탭 줄을 더 가리지 않게 먼저 돌아간다
+            self.finish_collapse(gfx, data);
         }
     }
-}
-
-#[test]
-fn peek_eases_out_at_summary() {
-    assert_eq!(peek_progress(0.0), 0.0);
-    assert!(peek_progress(0.09) > 0.8);
-    assert_eq!(peek_progress(0.22), 1.0);
 }

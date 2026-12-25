@@ -5,7 +5,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
-use mactatus_core::island::media::{self as rules, NowPlaying};
+use mactatus_core::island::media::{self as rules, NowPlaying, TrackWatch};
 use mactatus_core::{log, time};
 use windows::ApplicationModel::AppInfo;
 use windows::Foundation::{EventRegistrationToken, TypedEventHandler};
@@ -20,6 +20,7 @@ use windows::core::{HSTRING, RuntimeType};
 use super::notifications::{read_stream, ticks_to_ms};
 use super::{ModuleEvent, Post, Signal};
 use crate::image::{self, Image};
+use crate::island::Tab;
 
 /// 지금 곡(없으면 `None`)과 앨범아트·앱 이름.
 pub struct Update {
@@ -46,6 +47,7 @@ pub struct Media {
     pub playing: Option<NowPlaying>,
     pub art: Option<Image>,
     pub app_name: String,
+    tracks: TrackWatch,
     requests: Sender<Request>,
 }
 
@@ -63,13 +65,19 @@ impl Media {
         if spawned.is_err() {
             log::error("media", "음악 스레드를 만들지 못했어요.");
         }
-        Media { playing: None, art: None, app_name: String::new(), requests }
+        Media { playing: None, art: None, app_name: String::new(), tracks: TrackWatch::default(), requests }
     }
 
     pub fn handle(&mut self, update: Update, signals: &mut Vec<Signal>) {
         self.playing = update.playing;
         self.art = update.art;
         self.app_name = update.app_name;
+        if self.tracks.starts(self.playing.as_ref())
+            && let Some(playing) = &self.playing
+            && !rules::is_on_screen(playing, &crate::shell::front_title())
+        {
+            signals.push(Signal::Glance(Tab::Media));
+        }
         signals.push(Signal::Changed);
     }
 

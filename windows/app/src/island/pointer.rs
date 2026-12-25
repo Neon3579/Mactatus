@@ -9,10 +9,9 @@ use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetTimer, WindowFrom
 use crate::gfx::Gfx;
 
 use super::flash::notice_swiped;
-use super::{Command, Island, IslandData, TIMER_FLASH, TIMER_HOVER, TIMER_LEAVE, TIMER_TIP, Tab, Target, blur, drop};
+use super::{Command, Island, IslandData, TIMER_HOVER, TIMER_LEAVE, TIMER_TIP, Tab, Target, blur, drop};
 
 const HOVER_DELAY_MS: u32 = 200;
-const LEAVE_DELAY_MS: u32 = 400;
 /// 이름 풍선이 뜨기까지. 바로 전까지 다른 이름을 보던 중이면 짧게
 const TIP_DELAY_MS: u32 = 500;
 const TIP_NEXT_MS: u32 = 80;
@@ -34,6 +33,7 @@ impl Island {
 
     pub(super) fn mouse_move(&mut self, gfx: &Gfx, data: &IslandData, point: (f32, f32)) {
         if !self.tracking {
+            if self.pointer_resting() { return; }
             self.tracking = true;
             self.mouse_inside = true;
             let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 };
@@ -42,7 +42,7 @@ impl Island {
             }
             self.kill_timer(TIMER_LEAVE);
             self.remember_foreground();
-            if !self.view.expanded && self.view.flash.is_none() && self.options.hover_expand && !self.wheel_preview && !self.hidden {
+            if self.expands_on_hover() {
                 unsafe { SetTimer(self.hwnd, TIMER_HOVER, HOVER_DELAY_MS, None) };
             }
         }
@@ -90,12 +90,9 @@ impl Island {
         self.follow_tip(None);
         self.tracking = false;
         self.mouse_inside = false;
-        if self.view.flash.is_some() && !self.showing_notice() { unsafe { SetTimer(self.hwnd, TIMER_FLASH, 1500, None) }; }
         self.view.interaction.pointer = None;
         self.view.interaction.pressed = None;
-        self.kill_timer(TIMER_HOVER);
-        self.schedule_leave();
-        if !self.raised_for_flash { self.restart_sink(); }
+        self.linger();
         if self.view.expanded || Self::glass_mode(data.settings) == Some(blur::GlassMode::Liquid) {
             self.render_if_settled(gfx, data);
         }
@@ -184,12 +181,10 @@ impl Island {
         }
     }
 
-    /// 펼쳐져 있으면 잠시 뒤 접는다(그사이 다시 들어오면 취소).
-    pub(super) fn schedule_leave(&mut self) {
-        self.kill_timer(TIMER_HOVER);
-        if self.view.expanded {
-            unsafe { SetTimer(self.hwnd, TIMER_LEAVE, LEAVE_DELAY_MS, None) };
-        }
+    /// 마우스를 올려 두면 펼칠지. 바탕화면에 놓여 있는 요약만이고, 잠깐 앞으로 나온 것은 다른 창 위라서 눌러야 펼친다.
+    pub(super) fn expands_on_hover(&self) -> bool {
+        self.options.hover_expand && !self.view.expanded && !self.hidden && !self.idle
+            && !self.raised && self.call.is_none() && self.view.flash.is_none()
     }
 
     pub(super) fn stop_notice_fade(&mut self) {
@@ -252,8 +247,7 @@ impl Island {
                 }
             }
         } else {
-            self.schedule_leave();
-            self.restart_sink();
+            self.linger();
         }
     }
 }

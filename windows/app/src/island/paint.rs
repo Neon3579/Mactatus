@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use mactatus_core::island::front::SLIDE_DISTANCE;
 use mactatus_core::island::layout::EXPANDED_WIDTH;
 use mactatus_core::log;
 use windows::Win32::Foundation::{COLORREF, POINT, SIZE};
@@ -10,7 +11,6 @@ use windows::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 
 use crate::gfx::{Gfx, Rect, Surface};
 
-use super::motion::peek_progress;
 use super::ui::{Interaction, Ui};
 use super::{Flash, Island, IslandData, IslandView, Palette, Tab, Target, blur};
 
@@ -66,13 +66,14 @@ impl Island {
             log::error("island", "아일랜드를 그리지 못했어요.");
             return;
         }
-        let progress = self.peek.map_or(1.0, |start| peek_progress(start.elapsed().as_secs_f32()));
-        let offset = ((1.0 - progress) * pixel_height as f32).round() as i32;
+        // 앞으로 나오거나 돌아가는 중: 위로 올라간 만큼 투명하다
+        let progress = self.slide.map_or(1.0, |slide| slide.progress(Instant::now()));
+        let offset = ((1.0 - progress) * SLIDE_DISTANCE * scale).round() as i32;
         let destination = POINT { x: self.placement.center_x - pixel_width / 2, y: self.placement.top - offset };
         let size = SIZE { cx: pixel_width, cy: pixel_height };
         let source = POINT { x: 0, y: 0 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (255.0 * progress) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        if self.peek.is_some() { self.blur.clear(); }
+        if self.slide.is_some() { self.blur.clear(); }
         let updated = unsafe {
             UpdateLayeredWindow(self.hwnd, HDC::default(), Some(&destination), Some(&size), surface.hdc(), Some(&source), COLORREF(0), Some(&blend), ULW_ALPHA)
         };
@@ -103,7 +104,7 @@ impl Island {
             && self.palette.fill.a < 1.0
             && !self.hidden
             && !self.idle
-            && self.peek.is_none()
+            && self.slide.is_none()
             && (self.raised || !self.options.on_desktop || self.summary_visible)
             && !crate::metrics::saver_on()
         {

@@ -61,10 +61,10 @@ pub static ROWS: &[Text] = &[
     ),
     text("평소에는 다른 창 뒤에 있어요", "It normally sits behind other windows", "ふだんはほかのウィンドウの後ろにあります", "平时位于其他窗口后面"),
     text(
-        "창을 최대화하면 가려져요. 늘 보이게 하려면 설정 → 다이나믹 아일랜드에서 \"바탕화면에 두기\"를 끄세요.",
-        "Maximized windows cover it. To always see it, turn off “Keep on the desktop” in Settings → Dynamic Island.",
-        "ウィンドウを最大化すると隠れます。常に表示するには、設定 → Dynamic Islandで「デスクトップに置く」をオフにしてください。",
-        "窗口最大化后会被挡住。若要始终显示，请在 设置 → 灵动岛 中关闭“放在桌面上”。",
+        "창에 가려져 있다가 필요할 때만 잠깐 앞으로 나와요. 늘 보이게 하려면 설정 → 다이나믹 아일랜드에서 \"바탕화면에 두기\"를 끄세요.",
+        "Windows can cover it, and it comes to the front briefly when needed. To always see it, turn off “Keep on the desktop” in Settings → Dynamic Island.",
+        "ウィンドウに隠れていて、必要なときだけ少しの間手前に出ます。常に表示するには、設定 → Dynamic Islandで「デスクトップに置く」をオフにしてください。",
+        "平时会被窗口挡住，需要时才短暂显示到最前面。若要始终显示，请在 设置 → 灵动岛 中关闭“放在桌面上”。",
     ),
     text("늘 다른 창 위에 있어요", "It's always on top of other windows", "常にほかのウィンドウの手前にあります", "始终位于其他窗口上方"),
     text(
