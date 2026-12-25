@@ -457,8 +457,8 @@ pub struct IslandView {
     /// 미니 모양 폭(목표)
     pub compact_width: f32,
     pub compact_height: f32,
-    // 연속 알림에서도 직전 카드 폭이 아닌 평소 미니 폭을 기준으로 한다.
-    base_width: f32,
+    /// 평소 요약의 폭. 연속 알림에서도 직전 카드 폭이 아닌 이 폭을 기준으로 한다.
+    pub base_width: f32,
     /// 펼친 모양 높이(목표)
     pub expanded_height: f32,
     /// 탭 내용 전체 높이(여백 포함)
@@ -523,6 +523,19 @@ impl IslandView {
 
     pub fn preview_tab(&self, data: &IslandData) -> Tab {
         Compact::of(self.flash.as_ref(), data).tab()
+    }
+
+    /// 요약에 지금 `tab`의 내용이 보이는지(알림은 빼고).
+    pub fn summary_shows(data: &IslandData, tab: Tab) -> bool {
+        match Compact::of(None, data) {
+            Compact::Overview(overview) => overview.parts.iter().any(|part| part.2 == tab),
+            compact => compact.tab() == tab,
+        }
+    }
+
+    /// 요약에 사용자가 고른 항목이 보이는지(다운로드나 곡이 차지하지 않음).
+    pub fn shows_overview(data: &IslandData) -> bool {
+        matches!(Compact::of(None, data), Compact::Overview(_))
     }
 
     /// 미니 내용이 바뀌었는지 볼 때 쓰는 글자(같으면 다시 그리지 않는다).

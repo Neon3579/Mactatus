@@ -6,8 +6,10 @@ use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, SM_CXSMICON, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    FindWindowW, SM_CXSMICON, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SPI_GETMESSAGEDURATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW,
 };
+use mactatus_core::island::front::WINDOWS_MESSAGE_SECONDS;
 use windows::core::{PCWSTR, w};
 
 use crate::gfx::Color;
@@ -90,6 +92,15 @@ pub fn reduced_motion() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(std::ptr::from_mut(&mut enabled).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
     };
     read.is_ok() && !enabled.as_bool()
+}
+
+/// Windows 설정 → 접근성 → 시각 효과에서 정한, 알림을 보여주는 시간(초). 못 읽으면 기본값.
+pub fn message_seconds() -> u32 {
+    let mut seconds = WINDOWS_MESSAGE_SECONDS;
+    let read = unsafe {
+        SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, Some(std::ptr::from_mut(&mut seconds).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
+    };
+    if read.is_ok() { seconds } else { WINDOWS_MESSAGE_SECONDS }
 }
 
 /// 작업 표시줄 배율에 맞는 작은 아이콘 크기(100%에서 16픽셀).

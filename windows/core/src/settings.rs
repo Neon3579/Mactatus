@@ -64,7 +64,10 @@ pub struct Settings {
     pub island_hover_expand: bool,
     pub island_hotzone: bool,
     pub island_preview: bool,
+    /// 알림이 오면 저절로 앞으로 나올지
     pub island_alerts: bool,
+    /// 요약의 내용이 바뀌면(새 곡·다운로드 시작) 잠깐 앞으로 나올지
+    pub island_changes: bool,
     pub island_slots: [i32; 4],
     /// 서비스별 요약 기준(자동, 5시간, 주간). 요약 순서와 독립적으로 보존한다.
     pub island_periods: [i32; 3],
@@ -81,7 +84,7 @@ pub struct Settings {
     pub island_on_desktop: bool,
     /// 바탕화면 높이의 아일랜드를 잠깐 맨 위로 올리는 단축키
     pub island_hotkey: Hotkey,
-    /// 맨 위로 올린 뒤(단축키·알림) 마지막으로 쓴 때부터 이만큼 지나면 다시 바탕화면 높이로(초)
+    /// 휠로 부른 요약이 마지막으로 쓴 때부터 이만큼 지나면 다른 창 뒤로 돌아간다(초)
     pub island_raise_seconds: i32,
     /// 다른 앱의 Windows 알림도 아일랜드에 보일지
     pub notifications_enabled: bool,
@@ -128,6 +131,7 @@ impl Default for Settings {
             island_hotzone: true,
             island_preview: true,
             island_alerts: true,
+            island_changes: true,
             island_slots: [1, 2, 3, 0],
             island_periods: [0; 3],
             island_theme: 0,
@@ -168,7 +172,7 @@ enum Field {
     Hotkey(fn(&mut Settings) -> &mut Hotkey),
 }
 
-const FIELDS: [(&str, Field); 51] = [
+const FIELDS: [(&str, Field); 52] = [
     ("language", Field::Language),
     ("refreshMinutes", Field::Int(|s| &mut s.refresh_minutes)),
     ("alertsEnabled", Field::Bool(|s| &mut s.alerts_enabled)),
@@ -188,6 +192,7 @@ const FIELDS: [(&str, Field); 51] = [
     ("islandHotzone", Field::Bool(|s| &mut s.island_hotzone)),
     ("islandPreview", Field::Bool(|s| &mut s.island_preview)),
     ("islandAlerts", Field::Bool(|s| &mut s.island_alerts)),
+    ("islandChanges", Field::Bool(|s| &mut s.island_changes)),
     ("islandTheme", Field::Int(|s| &mut s.island_theme)),
     ("islandBackground", Field::Int(|s| &mut s.island_background)),
     ("islandAccent", Field::Int(|s| &mut s.island_accent)),
@@ -627,11 +632,13 @@ fn extended_summary_slots_round_trip() {
 fn summary_settings_migrate_and_round_trip() {
     let mut settings = Settings::from_json(b"{}").unwrap();
     assert_eq!(settings.island_slots, [1, 2, 3, 0]);
+    assert!(settings.island_changes, "예전 설정 파일에는 없는 값");
     settings.island_slots = [4, 3, 3, -9];
     settings.island_hotzone = false;
+    settings.island_changes = false;
     let saved = Settings::from_json(settings.to_json().as_bytes()).unwrap();
     assert_eq!(saved.island_slots, [4, 3, 0, 0]);
-    assert!(!saved.island_hotzone);
+    assert!(!saved.island_hotzone && !saved.island_changes);
 }
 
 pub const THEMES: [&str; 6] = ["Classic Black", "Liquid Glass", "Frosted Glass", "AMOLED", "Light", "Custom"];

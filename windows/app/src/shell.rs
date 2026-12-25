@@ -13,8 +13,8 @@ use windows::Win32::UI::Shell::{
     SHDoDragDrop, SHFILEOPSTRUCTW, SHFileOperationW, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, EnumWindows, GWL_EXSTYLE, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    ASFW_ANY, AllowSetForegroundWindow, EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 use windows::core::{GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -179,9 +179,7 @@ fn focus_running_app(app_id: &str, app_name: &str) -> bool {
             score = 2;
         }
         if score == 0 && title_len > 0 && search.name_lower.chars().count() >= 2 {
-            let mut buf = vec![0u16; (title_len as usize).min(256) + 1];
-            let got = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
-            let title = String::from_utf16_lossy(&buf[..got]).trim().to_lowercase();
+            let title = window_title(hwnd, (title_len as usize).min(256)).trim().to_lowercase();
             if title == search.name_lower
                 || title.ends_with(&format!(" - {}", search.name_lower))
                 || title.ends_with(&format!(" — {}", search.name_lower))
@@ -232,6 +230,18 @@ fn process_exe_stem(pid: u32) -> Option<String> {
     let path = String::from_utf16_lossy(&buffer[..(size as usize).min(buffer.len())]);
     let stem = Path::new(&path).file_stem()?.to_str()?;
     Some(normalize_key(stem))
+}
+
+/// 창 제목의 앞 `limit` 글자.
+fn window_title(hwnd: HWND, limit: usize) -> String {
+    let mut buffer = vec![0u16; limit + 1];
+    let length = unsafe { GetWindowTextW(hwnd, &mut buffer) }.max(0) as usize;
+    String::from_utf16_lossy(&buffer[..length])
+}
+
+/// 맨 앞 창의 제목. 못 읽으면 빈 글자.
+pub fn front_title() -> String {
+    window_title(unsafe { GetForegroundWindow() }, 512)
 }
 
 /// 항목 목록(PIDL). 다 쓰면 놓는다.

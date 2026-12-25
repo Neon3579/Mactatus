@@ -49,7 +49,7 @@ jobs:
       # native_island_transitions는 뺀다: 배경 흐림을 화면에서 확인하는데 이 러너의 Windows는 흐림 대신 단색을 그린다
       - name: 창 테스트
         shell: cmd
-        run: call test.cmd --locked -- --ignored --test-threads=1 native_island_guide settings_reopens scalar_counters
+        run: call test.cmd --locked -- --ignored --test-threads=1 native_island_front native_island_guide settings_reopens scalar_counters
 
       - name: 코드 경고 검사(clippy)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

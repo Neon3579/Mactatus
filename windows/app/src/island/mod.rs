@@ -1,13 +1,15 @@
 //! 다이나믹 아일랜드 창: 주 모니터 위쪽 가운데의 검은 모양(맥 노치와 같은 규칙).
-//! 이 파일은 창을 만들고, 앱이 부르는 것과 창 메시지를 받아 나눈다. 자리·높이는 place.rs, 움직임은 motion.rs, 그리기는 paint.rs,
-//! 마우스는 pointer.rs, 키보드는 keyboard.rs, 일시 알림은 flash.rs에 있다.
+//! 이 파일은 창을 만들고, 앱이 부르는 것과 창 메시지를 받아 나눈다. 앞으로 나오고 돌아가는 규칙은 front.rs, 자리·높이는 place.rs,
+//! 움직임은 motion.rs, 그리기는 paint.rs, 마우스는 pointer.rs, 키보드는 keyboard.rs, 일시 알림은 flash.rs에 있다.
+//! - 평소에는 다른 창 뒤(바탕화면 바로 위)에 있고, 휠 호출·알림·바뀐 내용·펼치기 때만 잠깐 앞으로 나왔다가 돌아간다(front.rs)
 //! - 미니: 일시 알림이 있으면 그것, 없으면 설정한 요약 칸(기본 CPU·RAM·GPU, 최대 4칸)
-//! - 화면 맨 위 가운데(핫존)에서 휠을 내리면 요약만 올리고, 누르면 펼치고 휠을 올리면 접는다(hotzone.rs). 클릭·끌기는 그대로 아래 창에 간다
-//! - 마우스를 0.2초 올려 두거나 누르면 해당 미리보기 탭을 펼치고, 벗어나면 0.4초 뒤 접는다.
+//! - 화면 맨 위 가운데(핫존)에서 휠을 내리면 요약을 부르고, 누르면 펼치고 휠을 올리면 돌려보낸다(hotzone.rs). 클릭·끌기는 그대로 아래 창에 간다
+//! - 바탕화면에 놓인 요약은 마우스를 0.2초 올려 두거나 누르면 해당 미리보기 탭을 펼치고, 벗어나면 0.4초 뒤 접는다.
+//!   잠깐 앞으로 나온 요약은 다른 창 위라서 눌러야 펼친다
 //! - 알림 영역 아이콘·메뉴·두 번째 실행으로 열면 창이 키보드를 받는다(Tab·화살표·Enter·스페이스·Esc).
 //!   접으면 원래 앱에 키보드를 돌려준다
 //! - 전체 화면 앱이 아일랜드가 있는 모니터를 덮으면 숨는다
-//! - 펼친 동안에는 항상 맨 위에 두고, 접히는 장면이 끝나면 바로 바탕화면 높이로 복귀한다. 설정에서 끄면 늘 맨 위
+//! - 펼친 동안에는 항상 맨 위에 두고, 접히는 장면이 끝나면 바로 돌아간다. 설정에서 "바탕화면에 두기"를 끄면 늘 맨 위
 //! - 처음 켜면 사용 안내(guide_tab.rs)를 펼친다. 마우스가 벗어나거나 다른 곳을 눌러도 접지 않고, 닫으면 앱에 알린다
 //!
 //! 창은 지금 모양 크기 그대로인 레이어드 창이다(Direct2D 소프트웨어로 그려 UpdateLayeredWindow로 올림).
@@ -24,6 +26,7 @@ mod drop;
 mod files_tab;
 mod flash;
 mod frame_clock;
+mod front;
 mod fullscreen;
 mod guide_tab;
 mod hotzone;
@@ -45,6 +48,7 @@ mod window_test;
 
 use std::time::Instant;
 
+use mactatus_core::island::front::Slide;
 use mactatus_core::island::layout::COMPACT_HEIGHT;
 use mactatus_core::{log, t};
 use windows::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -63,6 +67,8 @@ use crate::gfx::{Gfx, Surface};
 use crate::spring::Spring;
 use crate::theme;
 use crate::win::{set_title, wide};
+use flash::Waiting;
+use front::Call;
 use fullscreen::FullScreenWatch;
 use keyboard::composition;
 use motion::Fade;
@@ -90,7 +96,7 @@ const TIMER_HOVER: usize = 2;
 const TIMER_LEAVE: usize = 3;
 const TIMER_FLASH: usize = 4;
 const TIMER_CLOCK: usize = 5;
-/// 맨 위로 올린 아일랜드를 바탕화면 높이로 내릴 때가 됐는지 본다
+/// 앞에 나온 요약이 돌아갈 때가 됐는지 본다
 const TIMER_SINK: usize = 6;
 const TIMER_VISIBILITY: usize = 7;
 /// 마우스를 올려 둔 버튼의 이름을 띄울 때가 됨
@@ -112,7 +118,7 @@ pub struct Options {
     pub hide_in_full_screen: bool,
     /// 바탕화면 높이에 둔다(끄면 늘 맨 위)
     pub on_desktop: bool,
-    /// 맨 위로 올린 뒤 내리기까지(밀리초)
+    /// 앞에 나온 요약을 마지막으로 쓴 뒤 돌아가기까지(밀리초)
     pub raise_ms: u32,
 }
 
@@ -154,9 +160,10 @@ pub struct Island {
     width: Spring,
     height: Spring,
     reveal: Fade,
-    // 올라오는 동작이 끝나도 클릭 전까지 호버 펼치기를 막는다.
-    wheel_preview: bool,
-    peek: Option<Instant>,
+    /// 앞으로 나오거나 돌아가는 장면
+    slide: Option<Slide>,
+    /// 요약을 잠깐 앞으로 부른 까닭
+    call: Option<Call>,
     animating: bool,
     last_step: Instant,
     placement: Placement,
@@ -169,12 +176,16 @@ pub struct Island {
     hidden: bool,
     idle: bool,
     hook: Option<hotzone::MouseHook>,
-    /// 바탕화면 높이에서 잠깐 맨 위로 올라와 있음
+    /// 바탕화면 높이에서 잠깐 맨 위로 올라와 있음(돌아가는 장면이 끝날 때까지)
     raised: bool,
-    /// 알림 때문에만 올라왔음(알림이 끝나면 바로 내린다)
-    raised_for_flash: bool,
-    /// 접는 중: 줄어드는 장면이 다른 창에 가리지 않게 맨 위에 두었다가, 다 접히면 바탕화면 높이로 내린다
+    /// 접는 중: 줄어드는 장면이 다른 창에 가리지 않게 맨 위에 두었다가, 다 접히면 돌아간다
     sink_when_settled: bool,
+    /// 지금 알림을 닫을 때
+    flash_until: Instant,
+    /// 다른 알림에 밀려 기다리는 카드
+    waiting: Option<Waiting>,
+    /// 저절로 앞으로 나왔을 때의 마우스 위치(움직이기 전에는 올려 둔 것으로 치지 않는다)
+    resting: Option<POINT>,
     /// 창이 키보드를 받는 중(접지 않고 붙잡아 둔다)
     active: bool,
     /// 열려 있는 오른쪽 클릭 메뉴·끌기 수(그동안 접지 않는다)
@@ -257,8 +268,8 @@ impl Island {
             surface: None,
             blur: blur::Blur::default(),
             reveal: Fade { value: 0.0, target: 0.0 },
-            wheel_preview: false,
-            peek: None,
+            slide: None,
+            call: None,
             animating: false,
             last_step: Instant::now(),
             placement: Placement::primary(),
@@ -270,8 +281,10 @@ impl Island {
             idle: false,
             hook: None,
             raised: false,
-            raised_for_flash: false,
             sink_when_settled: false,
+            flash_until: Instant::now(),
+            waiting: None,
+            resting: None,
             active: false,
             menus: 0,
             guide: false,
@@ -320,30 +333,28 @@ impl Island {
         self.painted_key = None;
         self.blur.reset();
         let previous = std::mem::replace(&mut self.options, options);
-        if self.wheel_preview && (!options.hotzone || previous.on_desktop != options.on_desktop) {
-            self.stop_peek();
-            self.sink();
-        }
-        if previous.on_desktop != options.on_desktop {
-            self.raised = false;
-            self.raised_for_flash = false;
-            self.kill_timer(TIMER_SINK);
-            self.apply_z_order();
-        }
+        // 나와 있던 까닭을 껐거나 놓는 높이를 바꿨으면 바로 내려놓는다
+        let alerts = options.hotzone && data.settings.island_alerts;
+        let flash_off = self.view.flash.as_ref().is_some_and(|flash| {
+            !alerts || (!data.settings.island_preview && flash.tab == Some(Tab::Notifications))
+        });
+        let call_off = match self.call {
+            Some(Call::Wheel) => !options.hotzone,
+            Some(Call::Change { .. }) => !alerts || !data.settings.island_changes,
+            None => false,
+        };
+        let moved = previous.on_desktop != options.on_desktop;
+        if flash_off || call_off || moved { self.lower(); }
+        if moved { self.apply_z_order(); }
         if previous.hide_in_full_screen != options.hide_in_full_screen {
             self.evaluate_full_screen(gfx, data);
         }
         self.sync_hook();
-        if !options.hotzone || !data.settings.island_alerts || (!data.settings.island_preview && self.view.flash.as_ref().is_some_and(|f| f.tab == Some(Tab::Notifications))) {
-            self.clear_flash();
-            if self.raised_for_flash { self.sink(); }
-        }
         self.data_changed(gfx, data);
     }
 
     fn sync_hook(&mut self) {
         if (!self.options.hotzone && !self.view.expanded) || self.hidden || self.idle {
-            self.stop_peek();
             self.hook = None;
             return;
         }
@@ -351,7 +362,9 @@ impl Island {
         if let Some(hook) = &self.hook {
             let p = &self.placement;
             let zone = mactatus_core::island::layout::wheel_zone(p.center_x, p.monitor_top, p.scale);
-            hook.update(self.hwnd, self.options.hotzone.then_some(zone), self.view.expanded, self.wheel_preview);
+            let summoned = self.view.expanded || self.call == Some(Call::Wheel);
+            let front = summoned || self.call.is_some() || (self.view.flash.is_some() && !self.leaving());
+            hook.update(self.hwnd, self.options.hotzone.then_some(zone), summoned, front);
         }
     }
 
@@ -417,10 +430,11 @@ impl Island {
             return;
         }
         self.kill_timer(TIMER_HOVER);
-        self.stop_peek();
-        self.wheel_preview = false;
+        self.kill_timer(TIMER_SINK);
+        self.call = None;
+        self.waiting = None;
         self.sink_when_settled = false;
-        self.raise(false);
+        self.raise();
         // 알림을 지우기 전에 실제 미리보기를 기준으로 목적지를 정한다.
         let tab = tab.unwrap_or_else(|| self.view.preview_tab(data));
         let tab = if data.modules.has(tab) { tab } else { Tab::System };
@@ -457,7 +471,7 @@ impl Island {
         self.view.interaction.focus = None;
         self.view.interaction.pressed = None;
         self.view.interaction.show_focus = false;
-        // 줄어드는 장면은 맨 위에서 보여주고, 다 접히면(stop_animation) 바로 바탕화면 높이로 내린다.
+        // 줄어드는 장면은 맨 위에서 보여주고, 다 접히면(finish_collapse) 바로 돌아간다.
         // 애니메이션이 없으면(동작 줄이기·숨김) animate_to가 바로 끝내므로 곧바로 내려간다.
         self.sink_when_settled = true;
         self.animate_to(gfx, data, animate);
@@ -528,7 +542,7 @@ impl Island {
                 let _ = SetForegroundWindow(self.previous_foreground);
             }
         }
-        self.schedule_leave();
+        self.linger();
     }
 
     /// 화면이 잠기거나 꺼지면 접는다.
@@ -537,9 +551,8 @@ impl Island {
         if idle { self.blur.clear(); }
         self.sync_hook();
         if idle {
-            self.clear_flash();
             self.collapse(gfx, data, false);
-            self.sink();
+            self.lower();
             self.data_changed(gfx, data);
         } else {
             self.resume_guide(gfx, data);
@@ -582,6 +595,10 @@ impl Island {
 
     /// 창 메시지. 처리했으면 결과를 돌려준다.
     pub fn handle(&mut self, gfx: &Gfx, data: &IslandData, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+        // 돌아가는 중에는 그 자리가 이미 아래 창의 것이다. 그전에 와 있던 클릭으로 사라지는 카드를 누르지 않는다
+        if self.leaving() && matches!(message, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_MOUSEWHEEL) {
+            return Some(LRESULT(0));
+        }
         match message {
             WM_MOUSEMOVE => self.mouse_move(gfx, data, self.client_point(lparam)),
             WM_MOUSELEAVE => self.mouse_left(gfx, data),
@@ -605,10 +622,15 @@ impl Island {
             }
             WM_MOUSEWHEEL => {
                 let delta = f32::from((wparam.0 >> 16) as u16 as i16) / 120.0;
-                if self.view.expanded && self.view.scroll_by(-delta * WHEEL_STEP) {
-                    if self.visible_tab == Some(Tab::Notifications) { self.stop_notice_fade(); }
-                    self.follow_tip(None);
-                    self.render_if_settled(gfx, data);
+                if self.view.expanded {
+                    if self.view.scroll_by(-delta * WHEEL_STEP) {
+                        if self.visible_tab == Some(Tab::Notifications) { self.stop_notice_fade(); }
+                        self.follow_tip(None);
+                        self.render_if_settled(gfx, data);
+                    }
+                } else if delta > 0.0 && self.call == Some(Call::Wheel) && self.view.flash.is_none() {
+                    // 휠로 부른 요약은 그 위에서 올려도 들어간다. 알림은 읽던 글을 넘기던 휠에 닫히지 않게 화면 맨 위에서만 닫는다
+                    self.go_back(gfx, data);
                 }
             }
             WM_KEYDOWN => {
@@ -643,21 +665,28 @@ impl Island {
                     self.previous_foreground = HWND::default();
                     self.press_point = None;
                     self.collapse(gfx, data, true);
+                } else if self.call == Some(Call::Wheel) && self.menus == 0 {
+                    // 불러 본 요약은 다른 곳을 누르면 돌아간다. 저절로 나온 알림은 하던 일을 하는 사이에 사라지지 않게 제 시간을 채운다
+                    if self.view.flash.is_some() {
+                        self.call = None;
+                        self.sync_hook();
+                    } else {
+                        self.go_back(gfx, data);
+                    }
                 }
             }
             hotzone::MESSAGE => {
                 self.evaluate_full_screen(gfx, data);
                 if self.options.hotzone && !self.idle && !self.hidden {
-                    if wparam.0 == 1 && !self.view.expanded {
-                        self.remember_foreground();
-                        self.begin_peek(gfx, data);
-                    } else if wparam.0 == 0 && self.wheel_preview {
-                        self.clear_flash();
-                        self.sink();
-                        self.measure(gfx, data);
-                        self.animate_to(gfx, data, false);
-                    } else if wparam.0 == 0 && self.view.expanded {
-                        self.collapse(gfx, data, true);
+                    match (wparam.0 == 1, self.view.expanded) {
+                        (true, false) => {
+                            self.remember_foreground();
+                            self.call_summary(gfx, data);
+                        }
+                        (true, true) => {}
+                        (false, true) => self.collapse(gfx, data, true),
+                        // 앞에 나와 있는 것이 무엇이든 돌려보낸다
+                        (false, false) => self.go_back(gfx, data),
                     }
                 }
             }
@@ -670,7 +699,7 @@ impl Island {
                 self.active = unsafe { GetForegroundWindow() } == self.hwnd;
                 if !self.active {
                     self.view.interaction.show_focus = false;
-                    self.schedule_leave();
+                    self.linger();
                 }
             }
             WM_ISLAND_APPBAR if wparam.0 == ABN_FULLSCREENAPP => self.evaluate_full_screen(gfx, data),
@@ -822,7 +851,7 @@ impl Island {
             TIMER_FRAME_BACKUP if self.frames.timeout() => self.frame(gfx, data),
             TIMER_HOVER => {
                 self.kill_timer(TIMER_HOVER);
-                if self.mouse_inside && !self.wheel_preview && self.options.hover_expand && !self.hidden && !self.view.expanded && self.view.flash.is_none() && !self.idle {
+                if self.mouse_inside && self.expands_on_hover() {
                     let tab = self.view.interaction.pointer.and_then(|point| match self.target_at(point) {
                         Some(Target::Compact(tab)) => Some(tab),
                         _ => None,
@@ -838,19 +867,14 @@ impl Island {
                 }
             }
             TIMER_FLASH => {
-                if self.view.flash.is_none() { self.kill_timer(TIMER_FLASH); return; }
-                // Windows 알림은 마우스를 올려 두어도 최초 5초 타이머로 닫는다.
-                if self.mouse_inside && !self.showing_notice() { return; }
-                self.clear_flash();
-                self.data_changed(gfx, data);
-                // 알림 때문에만 올라왔으면 바로 내린다
-                if self.raised_for_flash && !self.busy() {
-                    self.sink();
-                }
+                if self.view.flash.is_none() || self.leaving() { self.kill_timer(TIMER_FLASH); return; }
+                // Windows 알림은 마우스를 올려 두어도 처음 정한 시간에 닫는다. 메뉴가 열려 있으면 닫힐 때 다시 센다(linger).
+                if self.menus > 0 || (self.mouse_inside && !self.showing_notice()) { return; }
+                self.end_flash(gfx, data);
             }
             TIMER_SINK => {
-                if self.peek.is_none() && !self.busy() {
-                    self.sink();
+                if !self.busy() {
+                    self.go_back(gfx, data);
                 }
             }
             TIMER_CLOCK => {

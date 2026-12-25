@@ -68,6 +68,36 @@ impl NowPlaying {
     }
 }
 
+/// 새 곡이 나오기 시작한 때를 알아본다.
+#[derive(Default)]
+pub struct TrackWatch {
+    /// 처음 읽은 것인지 가리려고
+    ready: bool,
+    /// 마지막으로 재생한 곡(앱 ID, 제목). 아티스트는 제목보다 늦게 바뀌는 앱이 있어서 보지 않는다
+    heard: Option<(String, String)>,
+}
+
+impl TrackWatch {
+    /// 새 곡이 나오기 시작했으면 true. 멈췄다 이어 듣거나 위치만 바뀐 것, 켜기 전부터 나오던 곡은 새 곡이 아니다.
+    pub fn starts(&mut self, playing: Option<&NowPlaying>) -> bool {
+        let first = !std::mem::replace(&mut self.ready, true);
+        // 곡이 바뀌는 사이에는 새 제목이 멈춤 상태로 먼저 오기도 하므로 재생 중일 때만 센다
+        let Some(playing) = playing.filter(|playing| playing.is_playing) else { return false };
+        let track = (playing.app_id.clone(), playing.title.clone());
+        if self.heard.as_ref() == Some(&track) {
+            return false;
+        }
+        self.heard = Some(track);
+        !first
+    }
+}
+
+/// 그 곡이나 영상을 이미 보고 있는지. 브라우저 탭과 대부분의 플레이어는 창 제목에 곡 이름을 적는다
+/// (같은 브라우저에서 다른 탭을 보고 있으면 아니다).
+pub fn is_on_screen(playing: &NowPlaying, front_title: &str) -> bool {
+    front_title.contains(playing.title.trim())
+}
+
 /// "3:05", 한 시간이 넘으면 "1:02:03".
 pub fn format_time(ms: i64) -> String {
     let total = ms.max(0) / 1000;
@@ -117,6 +147,35 @@ mod tests {
         assert_eq!(both.subtitle(), "가수 — 앨범", "부제");
         let blank = NowPlaying { artist: Some("가수".into()), album: Some(" ".into()), ..playing };
         assert_eq!(blank.subtitle(), "가수", "빈 앨범 빼기");
+    }
+
+    #[test]
+    fn notices_only_new_songs() {
+        let song = |title: &str, is_playing| NowPlaying { is_playing, ..NowPlaying::new("Spotify.exe", title) };
+        let mut watch = TrackWatch::default();
+        assert!(!watch.starts(Some(&song("가", true))), "켜기 전부터 나오던 곡");
+        assert!(!watch.starts(Some(&song("가", false))), "멈춤");
+        assert!(!watch.starts(Some(&song("가", true))), "이어 듣기");
+        assert!(watch.starts(Some(&song("나", true))), "다음 곡");
+        assert!(!watch.starts(Some(&song("다", false))), "아직 나오지 않음");
+        assert!(watch.starts(Some(&song("다", true))), "멈춤 상태로 제목이 먼저 와도 놓치지 않음");
+        assert!(!watch.starts(None), "앱을 끔");
+        assert!(!watch.starts(Some(&NowPlaying { artist: Some("가수".into()), ..song("다", true) })), "아티스트만 늦게 옴");
+
+        let mut silent = TrackWatch::default();
+        assert!(!silent.starts(None));
+        assert!(silent.starts(Some(&song("가", true))), "켠 뒤에 듣기 시작함");
+    }
+
+    #[test]
+    fn knows_what_is_already_on_screen() {
+        let song = NowPlaying::new("Spotify.exe", "Midnight City");
+        assert!(is_on_screen(&song, "M83 - Midnight City"), "플레이어를 보고 있음");
+        assert!(!is_on_screen(&song, "보고서.docx - Word"));
+        let video = NowPlaying::new("Chrome", "여행 영상");
+        assert!(is_on_screen(&video, "(3) 여행 영상 - YouTube - Chrome"));
+        assert!(!is_on_screen(&video, "메일함 - Chrome"), "같은 브라우저의 다른 탭을 보는 중");
+        assert!(!is_on_screen(&song, ""), "맨 앞 창을 못 읽음");
     }
 
     #[test]
